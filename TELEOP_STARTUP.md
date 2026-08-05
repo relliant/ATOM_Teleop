@@ -33,7 +33,6 @@ After installation, you should see `xrobotoolkit-pc-service` in your apps. Remem
 Install the included XRobot SDK Python binding into this environment:
 
 ```bash
-python -m pip install pybind11 cmake
 python -m pip install ./XRoboToolkit-PC-Service-Pybind
 ```
 

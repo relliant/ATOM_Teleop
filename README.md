@@ -35,7 +35,6 @@ python3.10 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e .
-python -m pip install pybind11 cmake
 python -m pip install ./XRoboToolkit-PC-Service-Pybind
 python scripts/check_install.py
 ```

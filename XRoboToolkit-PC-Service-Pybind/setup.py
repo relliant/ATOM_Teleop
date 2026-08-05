@@ -6,8 +6,15 @@ import subprocess
 import sys
 from distutils.version import LooseVersion
 
+import cmake
+import pybind11
 from setuptools import Command, Extension, find_packages, setup  # Added Command
 from setuptools.command.build_ext import build_ext
+
+
+def cmake_executable():
+    executable = "cmake.exe" if platform.system() == "Windows" else "cmake"
+    return os.path.join(cmake.CMAKE_BIN_DIR, executable)
 
 
 class CMakeExtension(Extension):
@@ -18,8 +25,9 @@ class CMakeExtension(Extension):
 
 class CMakeBuild(build_ext):
     def run(self):
+        self.cmake = cmake_executable()
         try:
-            out = subprocess.check_output(["cmake", "--version"])
+            out = subprocess.check_output([self.cmake, "--version"])
         except OSError:
             raise RuntimeError(
                 "CMake must be installed to build the following extensions: "
@@ -44,6 +52,7 @@ class CMakeBuild(build_ext):
         cmake_args = [
             "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + extdir,
             "-DPYTHON_EXECUTABLE=" + sys.executable,
+            "-Dpybind11_DIR=" + pybind11.get_cmake_dir(),
             "-DCMAKE_BUILD_TYPE=Release",
         ]
 
@@ -66,8 +75,15 @@ class CMakeBuild(build_ext):
         if not os.path.exists(self.build_temp):
             os.makedirs(self.build_temp)
 
-        subprocess.check_call(["cmake", ext.sourcedir] + cmake_args, cwd=self.build_temp, env=env)
-        subprocess.check_call(["cmake", "--build", "."] + build_args, cwd=self.build_temp)
+        subprocess.check_call(
+            [self.cmake, ext.sourcedir] + cmake_args,
+            cwd=self.build_temp,
+            env=env,
+        )
+        subprocess.check_call(
+            [self.cmake, "--build", "."] + build_args,
+            cwd=self.build_temp,
+        )
 
 
 # New Clean Command
