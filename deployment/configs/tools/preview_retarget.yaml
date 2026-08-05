@@ -1,0 +1,10 @@
+robot: walker
+actual_human_height: 1.6
+target_fps: 50
+xrobot_sdk_warmup: 2.0
+xrobot_wait_timeout: 0.0
+offset_to_ground: true
+show_human: true
+show_human_body_name: false
+measure_fps: false
+retarget_scope: upper_body

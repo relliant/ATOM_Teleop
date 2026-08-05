@@ -1,27 +1,10 @@
-import os
 import numpy as np
 import time
 import unitree_interface
 from rich import print
 
-ContollerMapping ={
-    "A": 0x0100,
-    "B": 0x0200,
-    "X": 0x0400,
-    "Y": 0x0800,
-    "R1": 0x0001,
-    "L1": 0x0002,
-    "start": 0x0004,
-    "select": 0x0008,
-    "R2": 0x0010,
-    "L2": 0x0020,
-    "F1": 0x0040,
-    "F2": 0x0080,
-    "up": 0x1000,
-    "right": 0x2000,
-    "down": 0x4000,
-    "left": 0x8000
-    }
+from deployment.configuration import configured_parser, default_config_path
+from deployment.robot_control.config import Config
 
 class G1RealWorldEnv:
     def __init__(self, net, config):
@@ -29,14 +12,6 @@ class G1RealWorldEnv:
         self.config = config
         self.robot = unitree_interface.create_robot(net, unitree_interface.RobotType.G1, unitree_interface.MessageType.HG)
         self.running = True
-        
-        self.torque_limits = np.array([
-                88, 139, 88, 139, 50, 50,
-                88, 139, 88, 139, 50, 50,
-                88, 50, 50,
-                25, 25, 25, 25,
-                25, 25, 25, 25,
-            ])
         
         # Initializing process variables
         self.qj = np.zeros(config.num_actions, dtype=np.float32)
@@ -66,7 +41,7 @@ class G1RealWorldEnv:
         print(f"Current robot state: {self.low_state}")
         print("[green]Successfully connected to the robot[/green]")
 
-        self.controller_mapping = ContollerMapping
+        self.controller_mapping = config.controller_mapping
        
     
     def read_robot_state(self) -> unitree_interface.LowState:
@@ -87,8 +62,7 @@ class G1RealWorldEnv:
         while self.read_controller_input().keys != self.controller_mapping["start"]:
             time.sleep(self.config.control_dt)
         print("[green]Moving to default pos.[/green]")
-        # move time 2s
-        total_time = 2
+        total_time = self.config.move_to_default_duration
         num_step = int(total_time / self.config.control_dt)
         
         # record the current pos
@@ -154,11 +128,15 @@ class G1RealWorldEnv:
     def close(self):
         exit()
 
-if __name__ == "__main__":
-    # example usage
-    from deployment.robot_control.config import Config
-    config = Config(os.path.join(os.path.dirname(os.path.abspath(__file__)), "configs", "g1.yaml"))
-    env = G1RealWorldEnv(net="enp0s31f6", config=config)
+def main():
+    parser = configured_parser(
+        "Inspect the Unitree G1 low-level interface.",
+        default_config_path("robot/g1/real.yaml"),
+        required_keys=("robot_config", "network_interface", "wrapper_debug_sleep"),
+    )
+    args = parser.parse_args()
+    config = Config(args.robot_config)
+    env = G1RealWorldEnv(net=args.network_interface, config=config)
     # measure fps
     start_time = time.time()
     while True:
@@ -187,4 +165,8 @@ if __name__ == "__main__":
         fps = 1 / (end_time - start_time)
         print(f"FPS: {fps:.2f}")
         start_time = end_time
-        time.sleep(0.1)
+        time.sleep(args.wrapper_debug_sleep)
+
+
+if __name__ == "__main__":
+    main()

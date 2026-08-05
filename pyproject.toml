@@ -32,3 +32,6 @@ dependencies = [
 where = [".", "data_processing"]
 include = ["deployment*", "general_motion_retargeting*"]
 
+[tool.setuptools.package-data]
+deployment = ["configs/*/*.yaml", "configs/robot/*/*.yaml", "robot_control/configs/*.yaml"]
+general_motion_retargeting = ["configs/*.yaml", "ik_configs/*.json"]

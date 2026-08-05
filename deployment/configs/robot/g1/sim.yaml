@@ -1,0 +1,14 @@
+xml: assets/g1/g1_sim2sim_29dof.xml
+device: cuda
+record_video: false
+record_proprio: false
+measure_fps: 1
+limit_fps: 1
+policy_frequency: 100
+redis_ip: localhost
+redis_port: 6379
+redis_db: 0
+simulation_timestep: 0.001
+log_dir: null
+diag_interval: 100
+mimic_stale_warn_ms: 800.0

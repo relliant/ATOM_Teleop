@@ -6,6 +6,7 @@ import numpy as np
 import torch
 import redis
 from collections import deque
+from deployment.configuration import configured_parser, default_config_path
 from deployment.robot_control.g1_wrapper import G1RealWorldEnv
 from deployment.robot_control.config import Config
 import os
@@ -38,13 +39,16 @@ class RealTimePolicyController(object):
     def __init__(self,
                  policy_path,
                  config_path,
-                 device='cuda',
-                 net='eno1',
-                 record_proprio=False,
-                 smooth_body=0.0):
+                 device,
+                 net,
+                 record_proprio,
+                 smooth_body,
+                 redis_ip,
+                 redis_port,
+                 redis_db):
         self.redis_client = None
         try:
-            self.redis_client = redis.Redis(host='localhost', port=6379, db=0)
+            self.redis_client = redis.Redis(host=redis_ip, port=redis_port, db=redis_db)
             self.redis_pipeline = self.redis_client.pipeline()
         except Exception as e:
             print(f"Error connecting to Redis: {e}")
@@ -59,9 +63,9 @@ class RealTimePolicyController(object):
 
         self.num_actions = self.robot_spec.num_actions
         self.default_dof_pos = self.config.default_angles
-        self.ang_vel_scale = 0.25
-        self.dof_vel_scale = 0.05
-        self.dof_pos_scale = 1.0
+        self.ang_vel_scale = self.config.ang_vel_scale
+        self.dof_vel_scale = self.config.dof_vel_scale
+        self.dof_pos_scale = self.config.dof_pos_scale
         self.ankle_idx = list(self.robot_spec.ankle_indices)
         self.n_mimic_obs = self.robot_spec.n_mimic_obs
         self.n_proprio = self.robot_spec.n_proprio
@@ -242,20 +246,18 @@ class RealTimePolicyController(object):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Run TWIST2 policy on real G1 robot')
+    parser = configured_parser(
+        'Run TWIST2 policy on real G1 robot',
+        default_config_path('robot/g1/real.yaml'),
+        required_keys=(
+            'robot_config', 'device', 'network_interface', 'record_proprio',
+            'smooth_body', 'redis_ip', 'redis_port', 'redis_db',
+        ),
+    )
     parser.add_argument('--policy', type=str, required=True,
                         help='Path to TWIST2 ONNX policy file')
-    parser.add_argument('--config', type=str,
-                        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'robot_control', 'configs', 'g1.yaml'),
-                        help='Path to robot configuration file')
-    parser.add_argument('--device', type=str, default='cuda',
-                        help='Device to run policy on (cuda/cpu)')
-    parser.add_argument('--net', type=str, default='wlp0s20f3',
-                        help='Network interface for robot communication')
-    parser.add_argument('--record_proprio', action='store_true',
+    parser.add_argument('--record_proprio', action=argparse.BooleanOptionalAction,
                         help='Record proprioceptive data')
-    parser.add_argument('--smooth_body', type=float, default=0.0,
-                        help='Smoothing factor for body actions (0.0=no smoothing, 1.0=maximum smoothing)')
 
     args = parser.parse_args()
 
@@ -263,15 +265,15 @@ def main():
         print(f"Error: Policy file {args.policy} does not exist")
         return
 
-    if not os.path.exists(args.config):
-        print(f"Error: Config file {args.config} does not exist")
+    if not os.path.exists(args.robot_config):
+        print(f"Error: Robot config file {args.robot_config} does not exist")
         return
 
     print(f"Starting TWIST2 real robot controller...")
     print(f"  Policy file: {args.policy}")
-    print(f"  Config file: {args.config}")
+    print(f"  Config file: {args.robot_config}")
     print(f"  Device: {args.device}")
-    print(f"  Network interface: {args.net}")
+    print(f"  Network interface: {args.network_interface}")
     print(f"  Record proprio: {args.record_proprio}")
     print(f"  Smooth body: {args.smooth_body}")
 
@@ -285,11 +287,14 @@ def main():
 
     controller = RealTimePolicyController(
         policy_path=args.policy,
-        config_path=args.config,
+        config_path=args.robot_config,
         device=args.device,
-        net=args.net,
+        net=args.network_interface,
         record_proprio=args.record_proprio,
         smooth_body=args.smooth_body,
+        redis_ip=args.redis_ip,
+        redis_port=args.redis_port,
+        redis_db=args.redis_db,
     )
 
     controller.run()

@@ -1,0 +1,111 @@
+robot_xml:
+  unitree_g1: unitree_g1/g1_mocap_29dof.xml
+  unitree_g1_with_hands: unitree_g1/g1_mocap_29dof_with_hands.xml
+  unitree_h1: unitree_h1/h1.xml
+  unitree_h1_2: unitree_h1_2/h1_2_handless.xml
+  booster_t1: booster_t1/T1_serial.xml
+  booster_t1_29dof: booster_t1_29dof/t1_mocap.xml
+  stanford_toddy: stanford_toddy/toddy_mocap.xml
+  fourier_n1: fourier_n1/n1_mocap.xml
+  engineai_pm01: engineai_pm01/pm_v2.xml
+  kuavo_s45: kuavo_s45/biped_s45_collision.xml
+  hightorque_hi: hightorque_hi/hi_25dof.xml
+  galaxea_r1pro: galaxea_r1pro/r1_pro.xml
+  berkeley_humanoid_lite: berkeley_humanoid_lite/bhl_scene.xml
+  booster_k1: booster_k1/K1_serial.xml
+  pnd_adam_lite: pnd_adam_lite/scene.xml
+  tienkung: tienkung/mjcf/tienkung.xml
+  pal_talos: pal_talos/talos.xml
+  fourier_gr3: fourier_gr3v2_1_1/mjcf/gr3v2_1_1_dummy_hand.xml
+  walker: walker/urdf/walker_tienkung_ei_nofinger_aligned.xml
+
+ik_configs:
+  smplx:
+    unitree_g1: smplx_to_g1.json
+    unitree_g1_with_hands: smplx_to_g1.json
+    unitree_h1: smplx_to_h1.json
+    unitree_h1_2: smplx_to_h1_2.json
+    booster_t1: smplx_to_t1.json
+    booster_t1_29dof: smplx_to_t1_29dof.json
+    stanford_toddy: smplx_to_toddy.json
+    fourier_n1: smplx_to_n1.json
+    engineai_pm01: smplx_to_pm01.json
+    kuavo_s45: smplx_to_kuavo.json
+    hightorque_hi: smplx_to_hi.json
+    galaxea_r1pro: smplx_to_r1pro.json
+    berkeley_humanoid_lite: smplx_to_bhl.json
+    booster_k1: smplx_to_k1.json
+    pnd_adam_lite: smplx_to_adam.json
+    tienkung: smplx_to_tienkung.json
+    fourier_gr3: smplx_to_gr3.json
+    walker: smplx_to_walker.json
+  bvh_lafan1:
+    unitree_g1: bvh_lafan1_to_g1.json
+    unitree_g1_with_hands: bvh_lafan1_to_g1.json
+    booster_t1_29dof: bvh_lafan1_to_t1_29dof.json
+    fourier_n1: bvh_lafan1_to_n1.json
+    stanford_toddy: bvh_lafan1_to_toddy.json
+    engineai_pm01: bvh_lafan1_to_pm01.json
+    pal_talos: bvh_to_talos.json
+    tienkung: bvh_lafan1_to_tienkung.json
+    walker: bvh_lafan1_to_walker.json
+  bvh_nokov:
+    unitree_g1: bvh_nokov_to_g1.json
+    walker: bvh_nokov_to_walker.json
+  bvh_xsens:
+    unitree_g1: bvh_xsens_to_g1.json
+    unitree_h1_2: bvh_xsens_to_h1_2.json
+  fbx:
+    unitree_g1: fbx_to_g1.json
+    unitree_g1_with_hands: fbx_to_g1.json
+  fbx_offline:
+    unitree_g1: fbx_offline_to_g1.json
+    walker: fbx_offline_to_walker.json
+  xrobot:
+    unitree_g1: xrobot_to_g1.json
+    tienkung: xrobot_to_tienkung.json
+    walker: xrobot_to_walker.json
+  xsens_mvn:
+    unitree_g1: xsens_mvn_to_g1.json
+
+robot_base:
+  unitree_g1: pelvis
+  unitree_g1_with_hands: pelvis
+  unitree_h1: pelvis
+  unitree_h1_2: pelvis
+  booster_t1: Waist
+  booster_t1_29dof: Waist
+  stanford_toddy: waist_link
+  fourier_n1: base_link
+  engineai_pm01: LINK_BASE
+  kuavo_s45: base_link
+  hightorque_hi: base_link
+  galaxea_r1pro: torso_link4
+  berkeley_humanoid_lite: imu_2
+  booster_k1: Trunk
+  pnd_adam_lite: pelvis
+  tienkung: pelvis
+  pal_talos: base_link
+  fourier_gr3: base_link
+  walker: pelvis
+
+viewer_camera_distance:
+  unitree_g1: 2.0
+  unitree_g1_with_hands: 2.0
+  unitree_h1: 3.0
+  unitree_h1_2: 3.0
+  booster_t1: 2.0
+  booster_t1_29dof: 2.0
+  stanford_toddy: 1.0
+  fourier_n1: 2.0
+  engineai_pm01: 2.0
+  kuavo_s45: 3.0
+  hightorque_hi: 2.0
+  galaxea_r1pro: 3.0
+  berkeley_humanoid_lite: 2.0
+  booster_k1: 2.0
+  pnd_adam_lite: 3.0
+  tienkung: 3.0
+  pal_talos: 3.0
+  fourier_gr3: 2.0
+  walker: 3.0

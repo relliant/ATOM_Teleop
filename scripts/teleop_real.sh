@@ -21,6 +21,7 @@ esac
 
 cmd=(
     python deployment/scripts/xrobot_teleop_to_real.py
+    --config deployment/configs/robot/tienkung/teleop_real.yaml
     --robot "${robot}"
 )
 

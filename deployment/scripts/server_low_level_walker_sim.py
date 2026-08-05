@@ -12,6 +12,7 @@ import torch
 from rich import print
 from tqdm import tqdm
 
+from deployment.configuration import configured_parser, default_config_path
 from deployment.data_utils.params import DEFAULT_MIMIC_OBS
 from deployment.data_utils.rot_utils import quatToEuler
 from deployment.policy_runtime import build_proprio_output_path, load_onnx_policy
@@ -45,27 +46,29 @@ class WalkerSimController:
     def __init__(self,
                  xml_file,
                  policy_path,
-                 device='cuda',
-                 record_video=False,
-                 record_proprio=False,
-                 measure_fps=False,
-                 limit_fps=True,
-                 policy_frequency=50,
-                 redis_ip='localhost',
-                 redis_db=0,
-                 log_dir=None,
-                 robot_name='walker',
-                 diag_interval=100,
-                 mimic_stale_warn_ms=800.0,
-                 head_hold=True,
-                 head_hold_stiffness=20.0,
-                 head_hold_damping=2.0,
+                 device,
+                 record_video,
+                 record_proprio,
+                 measure_fps,
+                 limit_fps,
+                 policy_frequency,
+                 redis_ip,
+                 redis_port,
+                 redis_db,
+                 simulation_timestep,
+                 log_dir,
+                 robot_name,
+                 diag_interval,
+                 mimic_stale_warn_ms,
+                 head_hold,
+                 head_hold_stiffness,
+                 head_hold_damping,
                  ):
         self.measure_fps = measure_fps
         self.limit_fps = limit_fps
         self.redis_client = None
         try:
-            self.redis_client = redis.Redis(host=redis_ip, port=6379, db=redis_db)
+            self.redis_client = redis.Redis(host=redis_ip, port=redis_port, db=redis_db)
             self.redis_pipeline = self.redis_client.pipeline()
         except Exception as e:
             print(f"Error connecting to Redis: {e}")
@@ -75,7 +78,7 @@ class WalkerSimController:
         self.policy = load_onnx_policy(policy_path, device)
 
         self.model = mujoco.MjModel.from_xml_path(xml_file)
-        self.model.opt.timestep = 0.001
+        self.model.opt.timestep = simulation_timestep
         self.data = mujoco.MjData(self.model)
 
         self.viewer = mjv.launch_passive(self.model, self.data, show_left_ui=False, show_right_ui=False)
@@ -91,7 +94,7 @@ class WalkerSimController:
         self.qpos_indices, self.qvel_indices, self.ctrl_indices = self._build_policy_joint_indices()
         self.policy_joint_ranges = self._build_policy_joint_ranges()
         self.sim_duration = 100000.0
-        self.sim_dt = 0.001
+        self.sim_dt = simulation_timestep
         self.sim_decimation = 1 / (policy_frequency * self.sim_dt)
         print(f"sim_decimation: {self.sim_decimation}")
 
@@ -683,28 +686,19 @@ class WalkerSimController:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Run Walker policy in sim2sim simulation')
-    parser.add_argument('--xml', type=str, default='assets/walker/urdf/walker_tienkung_ei_nofinger.xml')
+    parser = configured_parser(
+        'Run Walker policy in sim2sim simulation',
+        default_config_path('robot/walker/sim.yaml'),
+        required_keys=(
+            'xml', 'robot_name', 'device', 'record_video', 'record_proprio', 'measure_fps',
+            'limit_fps', 'policy_frequency', 'redis_ip', 'redis_port', 'redis_db',
+            'simulation_timestep', 'log_dir', 'diag_interval', 'mimic_stale_warn_ms', 'disable_head_hold',
+            'head_hold_stiffness', 'head_hold_damping',
+        ),
+    )
     parser.add_argument('--policy', type=str, required=True)
-    parser.add_argument('--device', type=str, default='cuda')
-    parser.add_argument('--record_video', action='store_true')
-    parser.add_argument('--record_proprio', action='store_true')
-    parser.add_argument('--measure_fps', default=0, type=int)
-    parser.add_argument('--limit_fps', default=1, type=int)
-    parser.add_argument('--policy_frequency', default=50, type=int)
-    parser.add_argument('--redis_ip', help='Redis host/IP', default='localhost', type=str)
-    parser.add_argument('--redis_db', help='Redis database index (for parallel runs)', default=0, type=int)
-    parser.add_argument('--log_dir', type=str, default=None)
-    parser.add_argument('--diag_interval', type=int, default=100,
-                        help='Diagnostics print interval in policy steps; set 0 to disable')
-    parser.add_argument('--mimic_stale_warn_ms', type=float, default=800.0,
-                        help='Warn when Redis mimic input has not changed for this many milliseconds')
-    parser.add_argument('--disable_head_hold', action='store_true',
-                        help='Disable legacy PD hold for Walker head joints when they are not controlled by policy')
-    parser.add_argument('--head_hold_stiffness', type=float, default=20.0,
-                        help='PD stiffness for uncontrolled Walker head joints')
-    parser.add_argument('--head_hold_damping', type=float, default=2.0,
-                        help='PD damping for uncontrolled Walker head joints')
+    parser.add_argument('--record_video', action=argparse.BooleanOptionalAction)
+    parser.add_argument('--record_proprio', action=argparse.BooleanOptionalAction)
     args = parser.parse_args()
 
     if not os.path.exists(args.policy):
@@ -734,8 +728,11 @@ def main():
         limit_fps=args.limit_fps,
         policy_frequency=args.policy_frequency,
         redis_ip=args.redis_ip,
+        redis_port=args.redis_port,
         redis_db=args.redis_db,
+        simulation_timestep=args.simulation_timestep,
         log_dir=args.log_dir,
+        robot_name=args.robot_name,
         diag_interval=args.diag_interval,
         mimic_stale_warn_ms=args.mimic_stale_warn_ms,
         head_hold=not args.disable_head_hold,

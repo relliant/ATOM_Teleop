@@ -10,6 +10,7 @@ from collections import deque
 import mujoco.viewer as mjv
 from tqdm import tqdm
 import os
+from deployment.configuration import configured_parser, default_config_path
 from deployment.data_utils.rot_utils import quatToEuler
 from deployment.data_utils.params import DEFAULT_MIMIC_OBS
 from deployment.policy_runtime import build_proprio_output_path, load_onnx_policy
@@ -41,23 +42,25 @@ class RealTimePolicyController:
     def __init__(self,
                  xml_file,
                  policy_path,
-                 device='cuda',
-                 record_video=False,
-                 record_proprio=False,
-                 measure_fps=False,
-                 limit_fps=True,
-                 policy_frequency=50,
-                 redis_ip='localhost',
-                 redis_db=0,
-                 log_dir=None,
-                 diag_interval=100,
-                 mimic_stale_warn_ms=800.0,
+                 device,
+                 record_video,
+                 record_proprio,
+                 measure_fps,
+                 limit_fps,
+                 policy_frequency,
+                 redis_ip,
+                 redis_port,
+                 redis_db,
+                 simulation_timestep,
+                 log_dir,
+                 diag_interval,
+                 mimic_stale_warn_ms,
                  ):
         self.measure_fps = measure_fps
         self.limit_fps = limit_fps
         self.redis_client = None
         try:
-            self.redis_client = redis.Redis(host=redis_ip, port=6379, db=redis_db)
+            self.redis_client = redis.Redis(host=redis_ip, port=redis_port, db=redis_db)
             self.redis_pipeline = self.redis_client.pipeline()
         except Exception as e:
             print(f"Error connecting to Redis: {e}")
@@ -68,7 +71,7 @@ class RealTimePolicyController:
 
         # Create MuJoCo sim
         self.model = mujoco.MjModel.from_xml_path(xml_file)
-        self.model.opt.timestep = 0.001
+        self.model.opt.timestep = simulation_timestep
         self.data = mujoco.MjData(self.model)
         
         self.viewer = mjv.launch_passive(self.model, self.data, show_left_ui=False, show_right_ui=False)
@@ -500,29 +503,21 @@ class RealTimePolicyController:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Run TWIST2 policy in simulation')
-    parser.add_argument('--xml', type=str, default='../assets/g1/g1_sim2sim.xml',
-                        help='Path to MuJoCo XML file')
+    parser = configured_parser(
+        'Run TWIST2 policy in simulation',
+        default_config_path('robot/g1/sim.yaml'),
+        required_keys=(
+            'xml', 'device', 'record_video', 'record_proprio', 'measure_fps',
+            'limit_fps', 'policy_frequency', 'redis_ip', 'redis_port', 'redis_db',
+            'simulation_timestep', 'log_dir', 'diag_interval', 'mimic_stale_warn_ms',
+        ),
+    )
     parser.add_argument('--policy', type=str, required=True,
                         help='Path to TWIST2 ONNX policy file')
-    parser.add_argument('--device', type=str, 
-                        default='cuda',
-                        help='Device to run policy on (cuda/cpu)')
-    parser.add_argument('--record_video', action='store_true',
+    parser.add_argument('--record_video', action=argparse.BooleanOptionalAction,
                         help='Record video of simulation')
-    parser.add_argument('--record_proprio', action='store_true',
+    parser.add_argument('--record_proprio', action=argparse.BooleanOptionalAction,
                         help='Record proprioceptive data')
-    parser.add_argument("--measure_fps", help="Measure FPS", default=0, type=int)
-    parser.add_argument("--limit_fps", help="Limit FPS with sleep", default=1, type=int)
-    parser.add_argument("--policy_frequency", help="Policy frequency", default=100, type=int)
-    parser.add_argument("--redis_ip", help="Redis host/IP", default="localhost", type=str)
-    parser.add_argument("--redis_db", help="Redis database index (for parallel runs)", default=0, type=int)
-    parser.add_argument("--log_dir", type=str, default=None,
-                        help="Directory for per-policy-tick JSONL trajectory logs")
-    parser.add_argument("--diag_interval", type=int, default=100,
-                        help="Diagnostics print interval in policy steps; set 0 to disable")
-    parser.add_argument("--mimic_stale_warn_ms", type=float, default=800.0,
-                        help="Warn when Redis mimic input has not changed for this many milliseconds")
     args = parser.parse_args()
     
     # Verify policy file exists
@@ -554,7 +549,9 @@ def main():
         limit_fps=args.limit_fps,
         policy_frequency=args.policy_frequency,
         redis_ip=args.redis_ip,
+        redis_port=args.redis_port,
         redis_db=args.redis_db,
+        simulation_timestep=args.simulation_timestep,
         log_dir=args.log_dir,
         diag_interval=args.diag_interval,
         mimic_stale_warn_ms=args.mimic_stale_warn_ms,

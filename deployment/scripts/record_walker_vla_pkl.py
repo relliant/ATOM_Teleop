@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 from rich import print
 
+from deployment.configuration import configured_parser, default_config_path, load_yaml_config
 try:
     import xrobotoolkit_sdk as xrt
 except ImportError:
@@ -30,14 +31,10 @@ except ImportError:
     Joy = None
 
 
-WALKER_ARM_MOTOR_IDS = [11, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27]
-HAND_NAMES = ["1", "2", "3", "4", "5", "6"]
-JOY_BUTTON_INDEX = {
-    "A": 0,
-    "B": 1,
-    "X": 2,
-    "Y": 3,
-}
+_WALKER_CONFIG = load_yaml_config(default_config_path("robot/walker/control.yaml"))
+WALKER_ARM_MOTOR_IDS = list(_WALKER_CONFIG["arm_motor_ids"])
+HAND_NAMES = list(_WALKER_CONFIG["hand_names"])
+JOY_BUTTON_INDEX = dict(_WALKER_CONFIG["joy_button_index"])
 
 
 def stamp_to_sec(stamp):
@@ -669,109 +666,29 @@ class WalkerVlaPklRecorder:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Record Walker dual-arm teleop data as VLA episode pkls.")
+    parser = configured_parser(
+        "Record Walker dual-arm teleop data as VLA episode pkls.",
+        default_config_path("robot/walker/record_vla.yaml"),
+        required_keys=(
+            "output_format", "success", "duration", "sample_hz", "require_action",
+            "print_every", "diag_interval", "multi_episode", "episode_digits",
+            "button_control", "button_source", "controller_joy_topic",
+            "record_start_button", "record_stop_button", "xrobot_sdk_warmup",
+            "arm_cmd_topic", "arm_status_topic", "joint_states_topic",
+            "left_hand_cmd_topic", "right_hand_cmd_topic", "left_hand_state_topic",
+            "right_hand_state_topic", "image_topics", "head_color_topic",
+            "head_depth_topic", "include_images", "image_encoding",
+            "depth_image_encoding", "color_encode_ext", "depth_encode_ext",
+            "store_images_as", "force_dim", "control_hand_width",
+        ),
+    )
     parser.add_argument(
         "--output",
         required=True,
         help="Output task directory for multi-episode act_pick_frames, or a fixed episode directory/path with --no-multi_episode.",
     )
-    parser.add_argument(
-        "--output_format",
-        choices=["act_pick_frames", "episode_pkl"],
-        default="act_pick_frames",
-        help="act_pick_frames writes one timestamped pkl per frame for the existing pkl-to-hdf5 converter.",
-    )
     parser.add_argument("--instruction", required=True, help="Language instruction for this task.")
-    parser.add_argument("--success", action=argparse.BooleanOptionalAction, default=None)
-    parser.add_argument("--duration", type=float, default=0.0, help="Seconds to record; 0 means until Ctrl+C.")
-    parser.add_argument("--sample_hz", type=float, default=20.0)
-    parser.add_argument("--require_action", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--print_every", type=int, default=50)
-    parser.add_argument(
-        "--diag_interval",
-        type=float,
-        default=2.0,
-        help="Seconds between recorder diagnostic prints; set 0 to disable.",
-    )
-    parser.add_argument(
-        "--multi_episode",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Create a new numbered episode directory under --output each time recording starts.",
-    )
-    parser.add_argument(
-        "--episode_digits",
-        type=int,
-        default=6,
-        help="Zero-padding width for automatically created episode directories.",
-    )
-    parser.add_argument(
-        "--button_control",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Use XRoboToolkit controller buttons to start/stop recording. Default: B starts, Y stops.",
-    )
-    parser.add_argument(
-        "--button_source",
-        choices=["joy_topic", "xrobot_sdk"],
-        default="joy_topic",
-        help="Read record buttons from the teleop-published Joy topic or directly from xrobotoolkit_sdk.",
-    )
-    parser.add_argument(
-        "--controller_joy_topic",
-        default="/xrobot/controller_joy",
-        help="sensor_msgs/Joy topic from xrobot_teleop_to_walker_arms.py. buttons=[A, B, X, Y].",
-    )
-    parser.add_argument(
-        "--record_start_button",
-        choices=["A", "B", "X", "Y"],
-        default="B",
-        help="XRoboToolkit controller button used to start recording.",
-    )
-    parser.add_argument(
-        "--record_stop_button",
-        choices=["A", "B", "X", "Y"],
-        default="Y",
-        help="XRoboToolkit controller button used to stop recording and save.",
-    )
-    parser.add_argument(
-        "--xrobot_sdk_warmup",
-        type=float,
-        default=1.0,
-        help="Seconds to let XRoboToolkit SDK background threads connect before reading buttons.",
-    )
-    parser.add_argument("--arm_cmd_topic", default="/arm/cmd_pos")
-    parser.add_argument("--arm_status_topic", default="/arm/status")
-    parser.add_argument("--joint_states_topic", default="/joint_states")
-    parser.add_argument("--left_hand_cmd_topic", default="/inspire_hand/ctrl/left_hand")
-    parser.add_argument("--right_hand_cmd_topic", default="/inspire_hand/ctrl/right_hand")
-    parser.add_argument("--left_hand_state_topic", default="/inspire_hand/state/left_hand")
-    parser.add_argument("--right_hand_state_topic", default="/inspire_hand/state/right_hand")
-    parser.add_argument("--image_topics", nargs="*", default=[], help="Optional extra sensor_msgs/Image topics to store.")
-    parser.add_argument(
-        "--head_color_topic",
-        default="/camera/color/image_raw/compressed",
-        help="Color image topic saved as images['head']; default is the UBT Orbbec SDK compressed color topic.",
-    )
-    parser.add_argument(
-        "--head_depth_topic",
-        default="/camera/depth/image_raw",
-        help="Depth image topic saved as depths['head']; default is the UBT Orbbec SDK depth topic.",
-    )
-    parser.add_argument("--include_images", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--image_encoding", default="bgr8")
-    parser.add_argument("--depth_image_encoding", default="passthrough")
-    parser.add_argument("--color_encode_ext", default=".jpg")
-    parser.add_argument("--depth_encode_ext", default=".png")
-    parser.add_argument("--store_images_as", choices=["uint8", "float32"], default="uint8")
-    parser.add_argument("--force_dim", type=int, default=6)
-    parser.add_argument(
-        "--control_hand_width",
-        type=int,
-        choices=[1, 6],
-        default=1,
-        help="Width of control.hand.position left/right arrays. The toolchain my_dataset pkl format uses 1.",
-    )
+    parser.add_argument("--success", action=argparse.BooleanOptionalAction)
     args = parser.parse_args()
     if args.button_control and args.record_start_button == args.record_stop_button:
         parser.error("--record_start_button and --record_stop_button must be different when --button_control is enabled.")

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import argparse
 import signal
 import time
 
@@ -7,6 +6,7 @@ import numpy as np
 from rich import print
 import xrobotoolkit_sdk as xrt
 
+from deployment.configuration import configured_parser, default_config_path, load_yaml_config
 from general_motion_retargeting import (
     GeneralMotionRetargeting as GMR,
     RobotMotionViewer,
@@ -15,16 +15,9 @@ from general_motion_retargeting import (
 
 
 RUNNING = True
-UPPER_BODY_HUMAN_BODIES = {
-    "Pelvis",
-    "Head",
-    "Left_Shoulder",
-    "Right_Shoulder",
-    "Left_Elbow",
-    "Right_Elbow",
-    "Left_Wrist",
-    "Right_Wrist",
-}
+UPPER_BODY_HUMAN_BODIES = set(
+    load_yaml_config(default_config_path("robot/walker/control.yaml"))["upper_body_human_bodies"]
+)
 
 
 def handle_signal(signum, _frame):
@@ -90,24 +83,16 @@ def filter_retarget_tasks(retargeter, scope):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Preview live XRobot retargeting in MuJoCo without commanding the real robot."
+    parser = configured_parser(
+        "Preview live XRobot retargeting in MuJoCo without commanding the real robot.",
+        default_config_path("tools/preview_retarget.yaml"),
+        required_keys=(
+            "robot", "actual_human_height", "target_fps", "xrobot_sdk_warmup",
+            "xrobot_wait_timeout", "offset_to_ground", "show_human",
+            "show_human_body_name", "measure_fps", "retarget_scope",
+        ),
     )
-    parser.add_argument("--robot", choices=["unitree_g1", "tienkung", "walker"], default="walker")
-    parser.add_argument("--actual_human_height", type=float, default=1.6)
-    parser.add_argument("--target_fps", type=int, default=50)
-    parser.add_argument("--xrobot_sdk_warmup", type=float, default=2.0)
-    parser.add_argument("--xrobot_wait_timeout", type=float, default=0.0)
-    parser.add_argument("--offset_to_ground", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--show_human", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--show_human_body_name", action="store_true")
-    parser.add_argument("--measure_fps", action="store_true")
-    parser.add_argument(
-        "--retarget_scope",
-        choices=["upper_body", "full_body"],
-        default="upper_body",
-        help="Use upper-body tasks for Walker arm debugging, or all IK tasks for full-body checks.",
-    )
+    parser.add_argument("--robot", choices=["unitree_g1", "tienkung", "walker"])
     return parser.parse_args()
 
 

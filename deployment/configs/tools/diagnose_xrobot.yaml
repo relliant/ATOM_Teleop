@@ -1,0 +1,5 @@
+duration: 20.0
+rate: 5.0
+start_service: false
+service_script: /opt/apps/roboticsservice/runService.sh
+service_warmup: 1.0

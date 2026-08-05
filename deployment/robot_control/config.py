@@ -5,7 +5,7 @@ import yaml
 class Config:
     def __init__(self, file_path) -> None:
         with open(file_path, "r") as f:
-            config = yaml.load(f, Loader=yaml.FullLoader)
+            config = yaml.safe_load(f)
             self.control_dt = config["control_dt"]
 
             self.msg_type = config["msg_type"]
@@ -34,3 +34,5 @@ class Config:
 
             self.num_actions = config["num_actions"] if "num_actions" in config else None
             self.num_obs = config["num_obs"] if "num_obs" in config else None
+            self.move_to_default_duration = float(config["move_to_default_duration"])
+            self.controller_mapping = dict(config["controller_mapping"])

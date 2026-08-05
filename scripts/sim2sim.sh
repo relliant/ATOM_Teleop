@@ -13,7 +13,9 @@ Robots:
   walker
 
 Options:
-  --record_proprio  record one proprio segment per motion server playback
+  --config PATH       use an alternate YAML configuration
+  --record_proprio    record one proprio segment per motion server playback
+  --record_video      record the MuJoCo viewer
 EOF
 }
 
@@ -47,40 +49,22 @@ case "${robot}" in
     g1)
         cmd=(
             python deployment/scripts/server_low_level_g1_sim.py
-            --xml assets/g1/g1_sim2sim_29dof.xml
+            --config deployment/configs/robot/g1/sim.yaml
             --policy "${ckpt_path}"
-            --device cuda
-            --measure_fps 1
-            --policy_frequency 100
-            --limit_fps 1
-            --redis_ip localhost
-            --redis_db 0
         )
         ;;
     tienkung)
         cmd=(
             python deployment/scripts/server_low_level_tienkung_sim.py
-            --xml assets/tienkung/mjcf/tienkung.xml
+            --config deployment/configs/robot/tienkung/sim.yaml
             --policy "${ckpt_path}"
-            --device cuda
-            --measure_fps 1
-            --policy_frequency 50
-            --limit_fps 1
-            --redis_ip localhost
-            --redis_db 0
         )
         ;;
     walker)
         cmd=(
             python deployment/scripts/server_low_level_walker_sim.py
-            --xml assets/walker/urdf/walker_tienkung_ei_nofinger_aligned.xml
+            --config deployment/configs/robot/walker/sim.yaml
             --policy "${ckpt_path}"
-            --device cuda
-            --measure_fps 1
-            --policy_frequency 50
-            --limit_fps 1
-            --redis_ip localhost
-            --redis_db 0
         )
         ;;
     *)

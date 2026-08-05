@@ -3,6 +3,8 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from deployment.configuration import default_config_path, load_yaml_config
+
 
 @dataclass(frozen=True)
 class RobotSpec:
@@ -42,281 +44,66 @@ class RobotSpec:
         }
 
 
-_G1_JOINT_ORDER = [
-    "left_hip_pitch_joint",
-    "left_hip_roll_joint",
-    "left_hip_yaw_joint",
-    "left_knee_joint",
-    "left_ankle_pitch_joint",
-    "left_ankle_roll_joint",
-    "right_hip_pitch_joint",
-    "right_hip_roll_joint",
-    "right_hip_yaw_joint",
-    "right_knee_joint",
-    "right_ankle_pitch_joint",
-    "right_ankle_roll_joint",
-    "waist_yaw_joint",
-    "waist_roll_joint",
-    "waist_pitch_joint",
-    "left_shoulder_pitch_joint",
-    "left_shoulder_roll_joint",
-    "left_shoulder_yaw_joint",
-    "left_elbow_joint",
-    "left_wrist_roll_joint",
-    "left_wrist_pitch_joint",
-    "left_wrist_yaw_joint",
-    "right_shoulder_pitch_joint",
-    "right_shoulder_roll_joint",
-    "right_shoulder_yaw_joint",
-    "right_elbow_joint",
-    "right_wrist_roll_joint",
-    "right_wrist_pitch_joint",
-    "right_wrist_yaw_joint",
-]
+def _float_array(value, expected_size: int, field: str, robot: str) -> np.ndarray:
+    if np.isscalar(value):
+        result = np.full(expected_size, value, dtype=np.float32)
+    else:
+        result = np.asarray(value, dtype=np.float32)
+    if result.shape != (expected_size,):
+        raise ValueError(
+            f"shared/robots.yaml: {robot}.{field} must contain {expected_size} values, "
+            f"got shape {result.shape}"
+        )
+    return result
 
 
-_TIENKUNG_JOINT_ORDER = [
-    "hip_roll_l_joint",
-    "hip_pitch_l_joint",
-    "hip_yaw_l_joint",
-    "knee_pitch_l_joint",
-    "ankle_pitch_l_joint",
-    "ankle_roll_l_joint",
-    "hip_roll_r_joint",
-    "hip_pitch_r_joint",
-    "hip_yaw_r_joint",
-    "knee_pitch_r_joint",
-    "ankle_pitch_r_joint",
-    "ankle_roll_r_joint",
-    "shoulder_pitch_l_joint",
-    "shoulder_roll_l_joint",
-    "shoulder_yaw_l_joint",
-    "elbow_pitch_l_joint",
-    "shoulder_pitch_r_joint",
-    "shoulder_roll_r_joint",
-    "shoulder_yaw_r_joint",
-    "elbow_pitch_r_joint",
-]
+def _load_robot_specs() -> Dict[str, RobotSpec]:
+    raw_specs = load_yaml_config(default_config_path("shared/robots.yaml"))
+    specs: Dict[str, RobotSpec] = {}
+    for name, values in raw_specs.items():
+        if not isinstance(values, dict):
+            raise ValueError(f"shared/robots.yaml: {name} must be a mapping")
+        num_actions = int(values["num_actions"])
+        joint_order = list(values["joint_order_policy"])
+        if len(joint_order) != num_actions:
+            raise ValueError(
+                f"shared/robots.yaml: {name}.joint_order_policy must contain "
+                f"{num_actions} values"
+            )
+        specs[name] = RobotSpec(
+            name=name,
+            num_actions=num_actions,
+            n_mimic_obs=int(values["n_mimic_obs"]),
+            n_proprio=int(values["n_proprio"]),
+            n_obs_single=int(values["n_obs_single"]),
+            history_len=int(values["history_len"]),
+            total_obs_size=int(values["total_obs_size"]),
+            default_dof_pos=_float_array(
+                values["default_dof_pos"], num_actions, "default_dof_pos", name
+            ),
+            action_scale=_float_array(
+                values["action_scale"], num_actions, "action_scale", name
+            ),
+            ankle_indices=[int(index) for index in values["ankle_indices"]],
+            policy_frequency_hz=int(values["policy_frequency_hz"]),
+            joint_order_policy=joint_order,
+            ros_topics=dict(values["ros_topics"]),
+            mujoco_default_qpos=_float_array(
+                values["mujoco_default_qpos"],
+                num_actions + 7,
+                "mujoco_default_qpos",
+                name,
+            ),
+            stiffness=_float_array(values["stiffness"], num_actions, "stiffness", name),
+            damping=_float_array(values["damping"], num_actions, "damping", name),
+            torque_limits=_float_array(
+                values["torque_limits"], num_actions, "torque_limits", name
+            ),
+        )
+    return specs
 
 
-_WALKER_JOINT_ORDER = [
-    "hip_roll_l_joint",
-    "hip_pitch_l_joint",
-    "hip_yaw_l_joint",
-    "knee_pitch_l_joint",
-    "ankle_pitch_l_joint",
-    "ankle_roll_l_joint",
-    "hip_roll_r_joint",
-    "hip_pitch_r_joint",
-    "hip_yaw_r_joint",
-    "knee_pitch_r_joint",
-    "ankle_pitch_r_joint",
-    "ankle_roll_r_joint",
-    "waist_yaw_joint",
-    "head_yaw_joint",
-    "head_pitch_joint",
-    "head_roll_joint",
-    "shoulder_pitch_l_joint",
-    "shoulder_roll_l_joint",
-    "shoulder_yaw_l_joint",
-    "elbow_pitch_l_joint",
-    "elbow_yaw_l_joint",
-    "wrist_pitch_l_joint",
-    "wrist_roll_l_joint",
-    "shoulder_pitch_r_joint",
-    "shoulder_roll_r_joint",
-    "shoulder_yaw_r_joint",
-    "elbow_pitch_r_joint",
-    "elbow_yaw_r_joint",
-    "wrist_pitch_r_joint",
-    "wrist_roll_r_joint",
-]
-
-
-ROBOT_SPECS: Dict[str, RobotSpec] = {
-    "unitree_g1": RobotSpec(
-        name="unitree_g1",
-        num_actions=29,
-        n_mimic_obs=35,
-        n_proprio=92,
-        n_obs_single=127,
-        history_len=10,
-        total_obs_size=1432,
-        default_dof_pos=np.array([
-            -0.2, 0.0, 0.0, 0.4, -0.2, 0.0,
-            -0.2, 0.0, 0.0, 0.4, -0.2, 0.0,
-            0.0, 0.0, 0.0,
-            0.0, 0.4, 0.0, 1.2, 0.0, 0.0, 0.0,
-            0.0, -0.4, 0.0, 1.2, 0.0, 0.0, 0.0,
-        ], dtype=np.float32),
-        action_scale=np.full(29, 0.5, dtype=np.float32),
-        ankle_indices=[4, 5, 10, 11],
-        policy_frequency_hz=50,
-        joint_order_policy=_G1_JOINT_ORDER,
-        ros_topics={
-            "state_body": "state_body_unitree_g1",
-            "state_hand_left": "state_hand_left_unitree_g1",
-            "state_hand_right": "state_hand_right_unitree_g1",
-            "action_body": "action_body_unitree_g1",
-            "action_hand_left": "action_hand_left_unitree_g1",
-            "action_hand_right": "action_hand_right_unitree_g1",
-            "action_low_level": "action_low_level_unitree_g1",
-        },
-        mujoco_default_qpos=np.concatenate([
-            np.array([0.0, 0.0, 0.793, 1.0, 0.0, 0.0, 0.0], dtype=np.float32),
-            np.array([
-                -0.2, 0.0, 0.0, 0.4, -0.2, 0.0,
-                -0.2, 0.0, 0.0, 0.4, -0.2, 0.0,
-                0.0, 0.0, 0.0,
-                0.0, 0.2, 0.0, 1.2, 0.0, 0.0, 0.0,
-                0.0, -0.2, 0.0, 1.2, 0.0, 0.0, 0.0,
-            ], dtype=np.float32),
-        ]),
-        stiffness=np.array([
-            100, 100, 100, 150, 40, 40,
-            100, 100, 100, 150, 40, 40,
-            150, 150, 150,
-            40, 40, 40, 40, 4.0, 4.0, 4.0,
-            40, 40, 40, 40, 4.0, 4.0, 4.0,
-        ], dtype=np.float32),
-        damping=np.array([
-            2, 2, 2, 4, 2, 2,
-            2, 2, 2, 4, 2, 2,
-            4, 4, 4,
-            5, 5, 5, 5, 0.2, 0.2, 0.2,
-            5, 5, 5, 5, 0.2, 0.2, 0.2,
-        ], dtype=np.float32),
-        torque_limits=np.array([
-            100, 100, 100, 150, 40, 40,
-            100, 100, 100, 150, 40, 40,
-            150, 150, 150,
-            40, 40, 40, 40, 4.0, 4.0, 4.0,
-            40, 40, 40, 40, 4.0, 4.0, 4.0,
-        ], dtype=np.float32),
-    ),
-    "tienkung": RobotSpec(
-        name="tienkung",
-        num_actions=20,
-        n_mimic_obs=26,
-        n_proprio=65,
-        n_obs_single=91,
-        history_len=10,
-        total_obs_size=1027,
-        default_dof_pos=np.array([
-            0.0, -0.5, 0.0, 1.0, -0.5, 0.0,
-            0.0, -0.5, 0.0, 1.0, -0.5, 0.0,
-            0.0, 0.1, 0.0, -0.3,
-            0.0, -0.1, 0.0, -0.3,
-        ], dtype=np.float32),
-        action_scale=np.full(20, 0.5, dtype=np.float32),
-        ankle_indices=[4, 5, 10, 11],
-        policy_frequency_hz=50,
-        joint_order_policy=_TIENKUNG_JOINT_ORDER,
-        ros_topics={
-            "state_body": "state_body_tienkung",
-            "state_hand_left": "state_hand_left_tienkung",
-            "state_hand_right": "state_hand_right_tienkung",
-            "state_neck": "state_neck_tienkung",
-            "action_body": "action_body_tienkung",
-            "action_hand_left": "action_hand_left_tienkung",
-            "action_hand_right": "action_hand_right_tienkung",
-            "action_neck": "action_neck_tienkung",
-        },
-        mujoco_default_qpos=np.concatenate([
-            np.array([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32),
-            np.array([
-                0.0, -0.5, 0.0, 1.0, -0.5, 0.0,
-                0.0, -0.5, 0.0, 1.0, -0.5, 0.0,
-                0.0, 0.1, 0.0, -0.3,
-                0.0, -0.1, 0.0, -0.3,
-            ], dtype=np.float32),
-        ]),
-        stiffness=np.array([
-            700, 700, 500, 700, 30, 16.8,
-            700, 700, 500, 700, 30, 16.8,
-            60, 20, 10, 10,
-            60, 20, 10, 10,
-        ], dtype=np.float32),
-        damping=np.array([
-            10, 10, 5, 10, 2.5, 1.4,
-            10, 10, 5, 10, 2.5, 1.4,
-            3, 1.5, 1, 1,
-            3, 1.5, 1, 1,
-        ], dtype=np.float32),
-        torque_limits=np.array([
-            180, 300, 180, 300, 60, 30,
-            180, 300, 180, 300, 60, 30,
-            52.5, 52.5, 52.5, 52.5,
-            52.5, 52.5, 52.5, 52.5,
-        ], dtype=np.float32),
-    ),
-    "walker": RobotSpec(
-        name="walker",
-        num_actions=30,
-        n_mimic_obs=36,   # 6 + 30
-        n_proprio=95,     # 3 + 2 + 3*30
-        n_obs_single=131, # 36 + 95
-        history_len=10,
-        total_obs_size=1477,  # 131*11 + 36 (future obs)
-        default_dof_pos=np.array([
-            0.0, -0.5, 0.0, 1.0, -0.5, 0.0,   # left leg
-            0.0, -0.5, 0.0, 1.0, -0.5, 0.0,   # right leg
-            0.0,                                # waist_yaw
-            0.0, 0.0, 0.0,                      # head
-            0.0,  0.1, 0.0, -0.3, 0.0, 0.0, 0.0,  # left arm
-            0.0, -0.1, 0.0, -0.3, 0.0, 0.0, 0.0,  # right arm
-        ], dtype=np.float32),
-        action_scale=np.full(30, 0.5, dtype=np.float32),
-        ankle_indices=[4, 5, 10, 11],
-        policy_frequency_hz=50,
-        joint_order_policy=_WALKER_JOINT_ORDER,
-        ros_topics={
-            "state_body": "state_body_walker",
-            "state_hand_left": "state_hand_left_walker",
-            "state_hand_right": "state_hand_right_walker",
-            "state_neck": "state_neck_walker",
-            "action_body": "action_body_walker",
-            "action_hand_left": "action_hand_left_walker",
-            "action_hand_right": "action_hand_right_walker",
-            "action_neck": "action_neck_walker",
-        },
-        mujoco_default_qpos=np.concatenate([
-            np.array([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32),
-            np.array([
-                0.0, -0.5, 0.0, 1.0, -0.5, 0.0,
-                0.0, -0.5, 0.0, 1.0, -0.5, 0.0,
-                0.0,
-                0.0, 0.0, 0.0,
-                0.0,  0.1, 0.0, -0.3, 0.0, 0.0, 0.0,
-                0.0, -0.1, 0.0, -0.3, 0.0, 0.0, 0.0,
-            ], dtype=np.float32),
-        ]),
-        stiffness=np.array([
-            700, 700, 500, 700, 30, 16.8,
-            700, 700, 500, 700, 30, 16.8,
-            700,
-            20, 20, 20,
-            60, 20, 10, 10, 10, 10, 10,
-            60, 20, 10, 10, 10, 10, 10,
-        ], dtype=np.float32),
-        damping=np.array([
-            10, 10, 5, 10, 2.5, 1.4,
-            10, 10, 5, 10, 2.5, 1.4,
-            10,
-            2, 2, 2,
-            3, 1.5, 1, 1, 3, 3, 3,
-            3, 1.5, 1, 1, 3, 3, 3,
-        ], dtype=np.float32),
-        torque_limits=np.array([
-            180, 300, 180, 300, 60, 30,
-            180, 300, 180, 300, 60, 30,
-            120,
-            6.3, 6.3, 6.3,
-            52.5, 52.5, 52.5, 52.5, 15, 9, 9,
-            52.5, 52.5, 52.5, 52.5, 15, 9, 9,
-        ], dtype=np.float32),
-    ),
-}
+ROBOT_SPECS = _load_robot_specs()
 
 
 def get_robot_spec(name: str) -> RobotSpec:

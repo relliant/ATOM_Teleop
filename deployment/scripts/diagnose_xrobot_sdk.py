@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-import argparse
 import subprocess
 import time
 
 from rich import print
 import xrobotoolkit_sdk as xrt
 
+from deployment.configuration import configured_parser, default_config_path
 
 def maybe_start_service(args):
     if not args.start_service:
@@ -16,12 +16,13 @@ def maybe_start_service(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Diagnose raw XRoboToolkit Python SDK input.")
-    parser.add_argument("--duration", type=float, default=20.0)
-    parser.add_argument("--rate", type=float, default=5.0)
-    parser.add_argument("--start_service", action="store_true")
-    parser.add_argument("--service_script", type=str, default="/opt/apps/roboticsservice/runService.sh")
-    parser.add_argument("--service_warmup", type=float, default=1.0)
+    parser = configured_parser(
+        "Diagnose raw XRoboToolkit Python SDK input.",
+        default_config_path("tools/diagnose_xrobot.yaml"),
+        required_keys=(
+            "duration", "rate", "start_service", "service_script", "service_warmup",
+        ),
+    )
     args = parser.parse_args()
 
     maybe_start_service(args)

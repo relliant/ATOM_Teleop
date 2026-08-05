@@ -1,9 +1,10 @@
 # Pico/XRobot Teleoperation Startup
 
-This guide starts Pico/XRobot teleoperation for MuJoCo sim2sim and Tienkung real-robot teleoperation. It currently supports:
+This guide starts Pico/XRobot teleoperation for MuJoCo sim2sim and supported real-robot paths. It currently supports:
 
 - `g1` / `unitree_g1`
 - `tienkung`
+- Walker 30-DOF full-body sim2sim teleoperation
 - Walker dual-arm real-robot teleoperation
 
 ## 1. Prepare The Environment
@@ -61,7 +62,8 @@ If Redis is already installed as a service:
 sudo systemctl start redis-server
 ```
 
-For multi-machine use, set the same `REDIS_IP` and `REDIS_DB` in both sim2sim and teleop terminals.
+For multi-machine use, set the same `redis_ip`, `redis_port`, and `redis_db` in the matching
+files under `deployment/configs/`.
 
 ### 2.2 Start The MuJoCo Sim
 
@@ -83,11 +85,14 @@ For Tienkung:
 bash scripts/sim2sim.sh tienkung /path/to/tienkung_policy.onnx
 ```
 
-With a remote Redis server:
+For Walker:
 
 ```bash
-bash scripts/sim2sim.sh tienkung /path/to/tienkung_policy.onnx --redis_ip 192.168.x.x --redis_db 0
+bash scripts/sim2sim.sh walker /path/to/walker_policy.onnx
 ```
+
+Walker requires a policy exported with `1477` observations and `30` actions. Configure its
+model, policy frequency, and Redis connection in `deployment/configs/robot/walker/sim.yaml`.
 
 ### 2.3 Start Pico/XRobot Teleoperation
 
@@ -109,17 +114,16 @@ For Tienkung:
 bash scripts/teleop.sh tienkung
 ```
 
-With a remote Redis server:
+For Walker full-body simulation:
 
 ```bash
-bash scripts/teleop.sh tienkung --redis_ip 192.168.x.x --redis_db 0
+bash scripts/teleop.sh walker
 ```
 
-Optional runtime parameters:
-
-```bash
-bash scripts/teleop.sh tienkung --actual_human_height 1.75 --target_fps 100 --smooth --smooth_window_size 5
-```
+Configure G1 publishing in `deployment/configs/robot/g1/teleop.yaml` and Tienkung publishing in
+`deployment/configs/robot/tienkung/teleop_sim.yaml`. Walker uses the independent
+`deployment/configs/robot/walker/teleop_sim.yaml`; edit the relevant file for human height, Redis,
+publishing frequency, smoothing, or controller mapping.
 
 ### 2.4 Sim Controls
 
@@ -134,11 +138,13 @@ The teleop publisher writes robot-specific mimic observations:
 
 - G1: `action_body_unitree_g1`
 - Tienkung: `action_body_tienkung`
+- Walker: `action_body_walker`
 
 The sim publishes proprioceptive state:
 
 - G1: `state_body_unitree_g1`
 - Tienkung: `state_body_tienkung`
+- Walker: `state_body_walker`
 
 Both scripts also use:
 
@@ -159,7 +165,7 @@ redis-cli -h "${REDIS_IP:-localhost}" -n "${REDIS_DB:-0}" keys '*tienkung*'
 If the robot jumps to an old pose, clear stale Redis keys:
 
 ```bash
-redis-cli -h "${REDIS_IP:-localhost}" -n "${REDIS_DB:-0}" del action_body_unitree_g1 action_body_tienkung
+redis-cli -h "${REDIS_IP:-localhost}" -n "${REDIS_DB:-0}" del action_body_unitree_g1 action_body_tienkung action_body_walker
 ```
 
 ## 3. Tienkung Real-Robot Teleoperation
@@ -214,26 +220,18 @@ bash scripts/teleop_real.sh tienkung
 
 ### 3.5 Real Controls And Hand Mapping
 
-The real teleop publisher uses the right controller A button (`key_one`) to toggle idle/teleop/pause. Press the left controller X button at any time to return the motion reference to the default pose, open both hands, and exit the teleop publisher. `--exit_button_field` can configure an additional exit control without disabling Left X.
+The real teleop publisher uses the right controller A button (`key_one`) to toggle idle/teleop/pause. Press the left controller X button at any time to return the motion reference to the default pose, open both hands, and exit the teleop publisher. `exit_button_field` in the config can select an additional exit control without disabling Left X.
 
 The left and right PICO index triggers publish `sensor_msgs/msg/JointState` to:
 
 - `/inspire_hand/ctrl/left_hand`
 - `/inspire_hand/ctrl/right_hand`
 
-The mapping follows the Inspire hand SDK convention: `position=1.0` is fully open and `position=0.0` is fully closed. Pressing the trigger deeper closes joints 1-5. Joint 6, thumb rotation, is fixed by default to avoid collisions:
+The mapping follows the Inspire hand SDK convention: `position=1.0` is fully open and `position=0.0` is fully closed. Pressing the trigger deeper closes joints 1-5. Joint 6, thumb rotation, is fixed by default to avoid collisions.
 
-```bash
-bash scripts/teleop_real.sh tienkung --inspire_thumb_rotation 1.0
-```
-
-Useful real-robot runtime parameters:
-
-```bash
-bash scripts/teleop_real.sh tienkung --actual_human_height 1.75 --target_fps 100 --smooth --smooth_window_size 5
-bash scripts/teleop_real.sh tienkung --motion_reference_topic /tienkung/motion_reference
-bash scripts/teleop_real.sh tienkung --inspire_left_hand_topic /inspire_hand/ctrl/left_hand --inspire_right_hand_topic /inspire_hand/ctrl/right_hand
-```
+Human height, frequency, smoothing, ROS 2 topics, controller mapping, and
+`inspire_thumb_rotation` are configured in
+`deployment/configs/robot/tienkung/teleop_real.yaml`.
 
 Before entering policy mode on the robot, verify that ROS 2 topics are flowing:
 
@@ -296,11 +294,9 @@ cd /path/to/ATOM_Teleop
 source .venv/bin/activate
 source ~/lsy_ws/Humanoid/UBitech/ros2ws/install/setup.bash
 bash scripts/teleop_walker_arms.sh
-
-bash scripts/teleop_walker_arms.sh --inspire_thumb_rotation 0.5 # 更改拇指旋转百分比
 ```
 
-The Walker teleop script waits indefinitely for XRoboToolkit body data by default. This avoids killing the SDK connection while the service/PICO stream is still warming up. If you want a finite timeout for debugging, pass `--xrobot_wait_timeout <seconds>`.
+The Walker teleop script waits indefinitely for XRoboToolkit body data by default. This avoids killing the SDK connection while the service/PICO stream is still warming up. Set `xrobot_wait_timeout` in `deployment/configs/robot/walker/teleop_arms.yaml` to use a finite debugging timeout.
 
 Default controls:
 
@@ -308,15 +304,13 @@ Default controls:
 - Left controller X: exit and interpolate both arms back to the default pose
 - Left/right PICO index trigger: left/right Inspire hand open-close
 
-Useful runtime parameters:
+Walker arm, hand, speed-limit, and SDK settings are in
+`deployment/configs/robot/walker/teleop_arms.yaml`, including:
 
-```bash
-bash scripts/teleop_walker_arms.sh --arm_cmd_topic /arm/cmd_pos
-bash scripts/teleop_walker_arms.sh --motor_speed 0.3 --motor_current 4.0 --max_joint_speed 0.6
-bash scripts/teleop_walker_arms.sh --actual_human_height 1.75 --target_fps 50
-bash scripts/teleop_walker_arms.sh --xrobot_wait_timeout 60 --xrobot_sdk_warmup 3
-bash scripts/teleop_walker_arms.sh --inspire_left_hand_topic /inspire_hand/ctrl/left_hand --inspire_right_hand_topic /inspire_hand/ctrl/right_hand
-```
+- `arm_cmd_topic`, `motor_speed`, `motor_current`, and `max_joint_speed`
+- `actual_human_height` and `target_fps`
+- `xrobot_wait_timeout` and `xrobot_sdk_warmup`
+- Inspire hand topics and `inspire_thumb_rotation`
 
 Before moving the real robot, check that commands are flowing:
 
@@ -335,15 +329,13 @@ The command uses SDK position mode:
 - message: `bodyctrl_msgs/msg/CmdSetMotorPosition`
 - fields per motor: `name`, `pos`, `spd`, `cur`
 
-The script applies software joint limits and a per-cycle speed limiter before publishing. Start with low values such as:
-
-```bash
-bash scripts/teleop_walker_arms.sh --motor_speed 0.2 --motor_current 3.0 --max_joint_speed 0.4
-```
+The script applies software joint limits and a per-cycle speed limiter before publishing. For
+the first supported test, set conservative values such as `motor_speed: 0.2`,
+`motor_current: 3.0`, and `max_joint_speed: 0.4` in the Walker arm config.
 
 Keep the robot safely supported for the first test, and do not run another arm controller that publishes to `/arm/cmd_pos` at the same time.
 
-Walker and Tienkung use the same Inspire hand interface: `position=1.0` is fully open and `position=0.0` is fully closed. The trigger value closes joints 1-5; joint 6, thumb rotation, is fixed by `--inspire_thumb_rotation`.
+Walker and Tienkung use the same Inspire hand interface: `position=1.0` is fully open and `position=0.0` is fully closed. The trigger value closes joints 1-5; joint 6, thumb rotation, is fixed by the configured `inspire_thumb_rotation`.
 
 ### 4.5 Record Walker VLA Episodes As PKL
 
@@ -390,26 +382,29 @@ ros2 topic echo /camera/color/image_raw/compressed --once
 ros2 topic echo /camera/depth/image_raw --once
 ```
 
-Without images:
+Start the recorder through the quick launcher:
 
 ```bash
 cd /path/to/ATOM_Teleop
 source .venv/bin/activate
 source ~/lsy_ws/Humanoid/UBitech/ros2ws/install/setup.bash
 
-python deployment/scripts/record_walker_vla_pkl.py \
-  --output ~/vla_data/walker_dual_arm/pkl/act_pick \
-  --instruction "pick up the red block and place it into the box" \
-  --no-include_images
+bash scripts/record_walker_vla.sh \
+  ~/vla_data/walker_dual_arm/pkl/act_pick \
+  "pick up the red block and place it into the box"
 ```
 
-With the UBT Orbbec SDK camera topics:
+The launcher loads `deployment/configs/robot/walker/record_vla.yaml`. Set `include_images: false`
+there to record without images. Camera topics, sample frequency, episode behavior, and ROS 2
+topics are configured in the same file.
+
+When the result is known, append an episode result override:
 
 ```bash
-python deployment/scripts/record_walker_vla_pkl.py \
-  --output ~/vla_data/walker_dual_arm/pkl/act_pick \
-  --instruction "pick up the red block and place it into the box" \
-  --sample_hz 20
+bash scripts/record_walker_vla.sh \
+  ~/vla_data/walker_dual_arm/pkl/act_pick \
+  "pick up the red block and place it into the box" \
+  --success
 ```
 
 The recorder waits for PICO controller buttons by default:
@@ -424,13 +419,13 @@ The B/Y buttons are read from the ROS 2 topic published by `scripts/teleop_walke
 ros2 topic echo /xrobot/controller_joy --once
 ```
 
-The topic is `sensor_msgs/msg/Joy` with `buttons=[A, B, X, Y]`. Keep Walker dual-arm teleop running while recording. If you need the recorder to connect directly to XRoboToolkit instead, pass `--button_source xrobot_sdk`.
+The topic is `sensor_msgs/msg/Joy` with `buttons=[A, B, X, Y]`. Keep Walker dual-arm teleop running while recording. To connect the recorder directly to XRoboToolkit instead, set `button_source: xrobot_sdk` in its config.
 
-The recorder prints diagnostics every 2 seconds by default, including whether `/xrobot/controller_joy`, `/arm/cmd_pos`, hand commands, and camera images have arrived. To make it quieter, pass `--diag_interval 0`; to print more often, pass `--diag_interval 0.5`.
+The recorder prints diagnostics every 2 seconds by default, including whether `/xrobot/controller_joy`, `/arm/cmd_pos`, hand commands, and camera images have arrived. Change `diag_interval` in the config to adjust or disable these messages.
 
-If you want to record into one fixed episode directory instead of repeatedly creating numbered episode directories, add `--no-multi_episode` and pass the episode directory as `--output`.
+To record into one fixed episode directory instead of repeatedly creating numbered episode directories, set `multi_episode: false` and pass that directory as the launcher's first argument.
 
-If your camera topics are different, pass them explicitly with `--head_color_topic` and `--head_depth_topic`.
+If your camera topics differ, update `head_color_topic` and `head_depth_topic` in the config.
 
 Each saved frame PKL has this structure:
 
@@ -498,6 +493,7 @@ Check the real teleop launcher:
 ```bash
 bash -n scripts/teleop_real.sh
 bash -n scripts/teleop_walker_arms.sh
+bash -n scripts/record_walker_vla.sh
 ```
 
 Preview live XRobot retargeting in MuJoCo without commanding the real robot:

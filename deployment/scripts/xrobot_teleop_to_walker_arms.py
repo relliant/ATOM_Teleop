@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import argparse
 import os
 import subprocess
 import time
@@ -9,6 +8,7 @@ from rich import print
 import xrobotoolkit_sdk as xrt
 import mujoco as mj
 
+from deployment.configuration import configured_parser, default_config_path, load_yaml_config
 try:
     import rclpy
     from bodyctrl_msgs.msg import CmdSetMotorPosition, SetMotorPosition
@@ -27,55 +27,13 @@ from general_motion_retargeting import (
 from deployment.robot_specs import get_robot_spec
 
 
-WALKER_ARM_JOINTS = [
-    "shoulder_pitch_l_joint",
-    "shoulder_roll_l_joint",
-    "shoulder_yaw_l_joint",
-    "elbow_pitch_l_joint",
-    "elbow_yaw_l_joint",
-    "wrist_pitch_l_joint",
-    "wrist_roll_l_joint",
-    "shoulder_pitch_r_joint",
-    "shoulder_roll_r_joint",
-    "shoulder_yaw_r_joint",
-    "elbow_pitch_r_joint",
-    "elbow_yaw_r_joint",
-    "wrist_pitch_r_joint",
-    "wrist_roll_r_joint",
-]
-
-
-WALKER_ARM_MOTOR_IDS = [11, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27]
-
-
-UPPER_BODY_HUMAN_BODIES = {
-    "Pelvis",
-    "Head",
-    "Left_Shoulder",
-    "Right_Shoulder",
-    "Left_Elbow",
-    "Right_Elbow",
-    "Left_Wrist",
-    "Right_Wrist",
-}
-
-
-WALKER_ARM_LIMITS = np.deg2rad(np.array([
-    [-170, 170],   # 11 left shoulder pitch
-    [-15, 150],    # 12 left shoulder roll
-    [-170, 170],   # 13 left shoulder yaw
-    [-150, 15],    # 14 left elbow pitch
-    [-170, 170],   # 15 left elbow yaw
-    [-45, 60],     # 16 left wrist pitch
-    [-95, 75],     # 17 left wrist roll
-    [-170, 170],   # 21 right shoulder pitch
-    [-150, 15],    # 22 right shoulder roll
-    [-170, 170],   # 23 right shoulder yaw
-    [-150, 15],    # 24 right elbow pitch
-    [-170, 170],   # 25 right elbow yaw
-    [-45, 60],     # 26 right wrist pitch
-    [-75, 95],     # 27 right wrist roll
-], dtype=np.float32))
+_WALKER_CONFIG = load_yaml_config(default_config_path("robot/walker/control.yaml"))
+WALKER_ARM_JOINTS = list(_WALKER_CONFIG["arm_joints"])
+WALKER_ARM_MOTOR_IDS = list(_WALKER_CONFIG["arm_motor_ids"])
+UPPER_BODY_HUMAN_BODIES = set(_WALKER_CONFIG["upper_body_human_bodies"])
+WALKER_ARM_LIMITS = np.deg2rad(
+    np.asarray(_WALKER_CONFIG["arm_limits_degrees"], dtype=np.float32)
+)
 
 
 def get_trigger_value(controller_data, controller_name):
@@ -589,123 +547,18 @@ class XRobotTeleopToWalkerArms:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Publish XRobot retargeted Walker dual-arm position commands.")
-    parser.add_argument("--actual_human_height", type=float, default=1.6)
-    parser.add_argument("--target_fps", type=int, default=50)
-    parser.add_argument("--measure_fps", type=int, default=0)
-    parser.add_argument("--arm_cmd_topic", type=str, default="/arm/cmd_pos")
-    parser.add_argument("--motor_speed", type=float, default=0.4, help="CmdSetMotorPosition spd field.")
-    parser.add_argument("--motor_current", type=float, default=5.0, help="CmdSetMotorPosition cur field.")
-    parser.add_argument("--max_joint_speed", type=float, default=0.8, help="Software joint speed limit in rad/s.")
-    parser.add_argument("--return_duration", type=float, default=1.5)
-    parser.add_argument(
-        "--inspire_left_hand_topic",
-        type=str,
-        default="/inspire_hand/ctrl/left_hand",
-        help="ROS2 JointState topic for the left Inspire hand.",
-    )
-    parser.add_argument(
-        "--inspire_right_hand_topic",
-        type=str,
-        default="/inspire_hand/ctrl/right_hand",
-        help="ROS2 JointState topic for the right Inspire hand.",
-    )
-    parser.add_argument(
-        "--controller_joy_topic",
-        type=str,
-        default="/xrobot/controller_joy",
-        help="ROS2 sensor_msgs/Joy topic used by record_walker_vla_pkl.py for B/Y episode control.",
-    )
-    parser.add_argument(
-        "--inspire_thumb_rotation",
-        type=float,
-        default=0.5,
-        help="Fixed Inspire hand joint-6 thumb rotation value; keep conservative to avoid collisions.",
-    )
-    parser.add_argument(
-        "--diag_interval",
-        type=float,
-        default=1.0,
-        help="Teleop publisher diagnostics interval in seconds; set 0 to disable.",
-    )
-    parser.add_argument(
-        "--retarget_scope",
-        choices=["upper_body", "full_body"],
-        default="upper_body",
-        help="Use upper-body IK tasks for Walker arm teleop, or all IK tasks for future full-body checks.",
-    )
-    parser.add_argument(
-        "--wait_for_xrobot_data",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Wait until the Python SDK receives body data before publishing teleop actions.",
-    )
-    parser.add_argument(
-        "--xrobot_wait_timeout",
-        type=float,
-        default=0.0,
-        help="Seconds to wait for body data; 0 waits forever. Walker real teleop defaults to waiting forever.",
-    )
-    parser.add_argument(
-        "--xrobot_sdk_warmup",
-        type=float,
-        default=2.0,
-        help="Seconds to let XRoboToolkit SDK background threads connect before checking body data.",
-    )
-    parser.add_argument(
-        "--start_xrobot_service",
-        action="store_true",
-        help="Start the local XRoboToolkit PC service before initializing the SDK.",
-    )
-    parser.add_argument(
-        "--xrobot_service_script",
-        type=str,
-        default="/opt/apps/roboticsservice/runService.sh",
-        help="Path to the XRoboToolkit PC service startup script.",
-    )
-    parser.add_argument(
-        "--toggle_button_field",
-        choices=[
-            "key_one",
-            "key_two",
-            "axis_click",
-            "menu_button",
-            "right_trigger",
-            "left_trigger",
-            "right_grip",
-            "left_grip",
-            "left_menu_right_trigger",
-            "left_menu_left_trigger",
-            "right_menu_right_trigger",
-            "left_menu_right_grip",
-        ],
-        default="key_one",
-        help="Right controller field used to toggle idle/teleop/pause.",
-    )
-    parser.add_argument(
-        "--exit_button_field",
-        choices=[
-            "key_one",
-            "key_two",
-            "axis_click",
-            "menu_button",
-            "right_trigger",
-            "left_trigger",
-            "right_grip",
-            "left_grip",
-            "left_menu_right_trigger",
-            "left_menu_left_trigger",
-            "right_menu_right_trigger",
-            "left_menu_right_grip",
-        ],
-        default="key_one",
-        help="Left controller field used to exit.",
-    )
-    parser.add_argument(
-        "--trigger_combo_threshold",
-        type=float,
-        default=0.5,
-        help="Trigger/grip threshold used by combo controls.",
+    parser = configured_parser(
+        "Publish XRobot retargeted Walker dual-arm position commands.",
+        default_config_path("robot/walker/teleop_arms.yaml"),
+        required_keys=(
+            "actual_human_height", "target_fps", "measure_fps", "arm_cmd_topic",
+            "motor_speed", "motor_current", "max_joint_speed", "return_duration",
+            "inspire_left_hand_topic", "inspire_right_hand_topic",
+            "controller_joy_topic", "inspire_thumb_rotation", "diag_interval",
+            "retarget_scope", "wait_for_xrobot_data", "xrobot_wait_timeout",
+            "xrobot_sdk_warmup", "start_xrobot_service", "xrobot_service_script",
+            "toggle_button_field", "exit_button_field", "trigger_combo_threshold",
+        ),
     )
     return parser.parse_args()
 

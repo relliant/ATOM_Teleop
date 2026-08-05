@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import argparse
 import os
 import subprocess
 import time
@@ -8,6 +7,7 @@ import numpy as np
 from rich import print
 import xrobotoolkit_sdk as xrt
 
+from deployment.configuration import configured_parser, default_config_path
 try:
     import rclpy
     from sensor_msgs.msg import JointState
@@ -587,110 +587,19 @@ class XRobotTeleopToReal:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Publish XRobot teleop references for Tienkung real robot.")
-    parser.add_argument("--robot", choices=["tienkung"], default="tienkung")
-    parser.add_argument("--actual_human_height", type=float, default=1.6)
-    parser.add_argument("--target_fps", type=int, default=100)
-    parser.add_argument("--measure_fps", type=int, default=0)
-    parser.add_argument(
-        "--motion_reference_topic",
-        type=str,
-        default="/tienkung/motion_reference",
-        help="ROS2 MotionReference topic consumed by the Tienkung policy runner.",
+    parser = configured_parser(
+        "Publish XRobot teleop references for Tienkung real robot.",
+        default_config_path("robot/tienkung/teleop_real.yaml"),
+        required_keys=(
+            "robot", "actual_human_height", "target_fps", "measure_fps",
+            "motion_reference_topic", "inspire_left_hand_topic",
+            "inspire_right_hand_topic", "inspire_thumb_rotation", "diag_interval",
+            "wait_for_xrobot_data", "xrobot_wait_timeout", "start_xrobot_service",
+            "xrobot_service_script", "smooth", "smooth_window_size",
+            "toggle_button_field", "exit_button_field", "trigger_combo_threshold",
+        ),
     )
-    parser.add_argument(
-        "--inspire_left_hand_topic",
-        type=str,
-        default="/inspire_hand/ctrl/left_hand",
-        help="ROS2 JointState topic for the left Inspire hand.",
-    )
-    parser.add_argument(
-        "--inspire_right_hand_topic",
-        type=str,
-        default="/inspire_hand/ctrl/right_hand",
-        help="ROS2 JointState topic for the right Inspire hand.",
-    )
-    parser.add_argument(
-        "--inspire_thumb_rotation",
-        type=float,
-        default=1.0,
-        help="Fixed Inspire hand joint-6 thumb rotation value; keep conservative to avoid collisions.",
-    )
-    parser.add_argument(
-        "--diag_interval",
-        type=float,
-        default=1.0,
-        help="Teleop publisher diagnostics interval in seconds; set 0 to disable.",
-    )
-    parser.add_argument(
-        "--wait_for_xrobot_data",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Wait until the Python SDK receives body data before publishing teleop actions.",
-    )
-    parser.add_argument(
-        "--xrobot_wait_timeout",
-        type=float,
-        default=30.0,
-        help="Seconds to wait for body data; use 0 to wait forever.",
-    )
-    parser.add_argument(
-        "--start_xrobot_service",
-        action="store_true",
-        help="Start the local XRoboToolkit PC service before initializing the SDK.",
-    )
-    parser.add_argument(
-        "--xrobot_service_script",
-        type=str,
-        default="/opt/apps/roboticsservice/runService.sh",
-        help="Path to the XRoboToolkit PC service startup script.",
-    )
-    parser.add_argument("--smooth", action="store_true")
-    parser.add_argument("--smooth_window_size", type=int, default=5)
-    parser.add_argument(
-        "--toggle_button_field",
-        choices=[
-            "key_one",
-            "key_two",
-            "axis_click",
-            "menu_button",
-            "right_trigger",
-            "left_trigger",
-            "right_grip",
-            "left_grip",
-            "left_menu_right_trigger",
-            "left_menu_left_trigger",
-            "right_menu_right_trigger",
-            "left_menu_right_grip",
-        ],
-        default="key_one",
-        help="Right controller field used to toggle idle/teleop/pause.",
-    )
-    parser.add_argument(
-        "--exit_button_field",
-        choices=[
-            "key_one",
-            "key_two",
-            "axis_click",
-            "menu_button",
-            "right_trigger",
-            "left_trigger",
-            "right_grip",
-            "left_grip",
-            "left_menu_right_trigger",
-            "left_menu_left_trigger",
-            "right_menu_right_trigger",
-            "left_menu_right_grip",
-        ],
-        default="key_one",
-        help="Optional additional left controller field used to exit; Left X always exits.",
-    )
-    parser.add_argument(
-        "--trigger_combo_threshold",
-        type=float,
-        default=0.5,
-        help="Trigger/grip threshold used by combo controls.",
-    )
+    parser.add_argument("--robot", choices=["tienkung"])
     return parser.parse_args()
 
 

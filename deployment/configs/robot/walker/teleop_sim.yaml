@@ -1,0 +1,17 @@
+robot: walker
+actual_human_height: 1.6
+redis_ip: localhost
+redis_port: 6379
+redis_db: 0
+target_fps: 50
+measure_fps: 1
+diag_interval: 1.0
+wait_for_xrobot_data: true
+xrobot_wait_timeout: 30.0
+start_xrobot_service: false
+xrobot_service_script: /opt/apps/roboticsservice/runService.sh
+smooth: false
+smooth_window_size: 5
+toggle_button_field: key_one
+exit_button_field: key_one
+trigger_combo_threshold: 0.5

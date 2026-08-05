@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import argparse
 import json
 import os
 import subprocess
@@ -10,6 +9,7 @@ import redis
 from rich import print
 import xrobotoolkit_sdk as xrt
 
+from deployment.configuration import configured_parser, default_config_path
 from general_motion_retargeting import (
     GeneralMotionRetargeting as GMR,
     XRobotStreamer,
@@ -276,7 +276,18 @@ class XRobotTeleopToSim:
             tgt_robot=self.robot_name,
             actual_human_height=self.args.actual_human_height,
         )
-        self.redis_client = redis.Redis(host=self.args.redis_ip, port=6379, db=self.args.redis_db)
+        retarget_qpos_size = int(self.retarget.configuration.data.qpos.shape[0])
+        expected_qpos_size = self.robot_spec.num_actions + 7
+        if retarget_qpos_size != expected_qpos_size:
+            raise RuntimeError(
+                f"{self.robot_name} XRobot retarget model has {retarget_qpos_size} qpos values; "
+                f"expected {expected_qpos_size} (floating base + {self.robot_spec.num_actions} joints)."
+            )
+        self.redis_client = redis.Redis(
+            host=self.args.redis_ip,
+            port=self.args.redis_port,
+            db=self.args.redis_db,
+        )
         self.redis_client.ping()
         self.redis_pipeline = self.redis_client.pipeline()
         self.redis_client.delete(f"motion_done_{self.robot_name}")
@@ -546,88 +557,18 @@ class XRobotTeleopToSim:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Publish XRobot teleop mimic observations for sim2sim.")
-    parser.add_argument("--robot", choices=["unitree_g1", "tienkung"], default="unitree_g1")
-    parser.add_argument("--actual_human_height", type=float, default=1.6)
-    parser.add_argument("--redis_ip", type=str, default="localhost")
-    parser.add_argument("--redis_db", type=int, default=0)
-    parser.add_argument("--target_fps", type=int, default=100)
-    parser.add_argument("--measure_fps", type=int, default=0)
-    parser.add_argument(
-        "--diag_interval",
-        type=float,
-        default=1.0,
-        help="Teleop publisher diagnostics interval in seconds; set 0 to disable.",
+    parser = configured_parser(
+        "Publish XRobot teleop mimic observations for sim2sim.",
+        default_config_path("robot/g1/teleop.yaml"),
+        required_keys=(
+            "robot", "actual_human_height", "redis_ip", "redis_port", "redis_db", "target_fps",
+            "measure_fps", "diag_interval", "wait_for_xrobot_data",
+            "xrobot_wait_timeout", "start_xrobot_service", "xrobot_service_script",
+            "smooth", "smooth_window_size", "toggle_button_field",
+            "exit_button_field", "trigger_combo_threshold",
+        ),
     )
-    parser.add_argument(
-        "--wait_for_xrobot_data",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Wait until the Python SDK receives body data before publishing teleop actions.",
-    )
-    parser.add_argument(
-        "--xrobot_wait_timeout",
-        type=float,
-        default=30.0,
-        help="Seconds to wait for body data; use 0 to wait forever.",
-    )
-    parser.add_argument(
-        "--start_xrobot_service",
-        action="store_true",
-        help="Start the local XRoboToolkit PC service before initializing the SDK.",
-    )
-    parser.add_argument(
-        "--xrobot_service_script",
-        type=str,
-        default="/opt/apps/roboticsservice/runService.sh",
-        help="Path to the XRoboToolkit PC service startup script.",
-    )
-    parser.add_argument("--smooth", action="store_true")
-    parser.add_argument("--smooth_window_size", type=int, default=5)
-    parser.add_argument(
-        "--toggle_button_field",
-        choices=[
-            "key_one",
-            "key_two",
-            "axis_click",
-            "menu_button",
-            "right_trigger",
-            "left_trigger",
-            "right_grip",
-            "left_grip",
-            "left_menu_right_trigger",
-            "left_menu_left_trigger",
-            "right_menu_right_trigger",
-            "left_menu_right_grip",
-        ],
-        default="key_one",
-        help="Right controller field used to toggle idle/teleop/pause.",
-    )
-    parser.add_argument(
-        "--exit_button_field",
-        choices=[
-            "key_one",
-            "key_two",
-            "axis_click",
-            "menu_button",
-            "right_trigger",
-            "left_trigger",
-            "right_grip",
-            "left_grip",
-            "left_menu_right_trigger",
-            "left_menu_left_trigger",
-            "right_menu_right_trigger",
-            "left_menu_right_grip",
-        ],
-        default="key_one",
-        help="Left controller field used to exit.",
-    )
-    parser.add_argument(
-        "--trigger_combo_threshold",
-        type=float,
-        default=0.5,
-        help="Trigger/grip threshold used by combo controls.",
-    )
+    parser.add_argument("--robot", choices=["unitree_g1", "tienkung", "walker"])
     return parser.parse_args()
 
 

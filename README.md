@@ -8,13 +8,13 @@ part of this repository.
 
 | Path | Robots | Transport | Consumer |
 |---|---|---|---|
-| `scripts/teleop.sh` | Unitree G1, TienKung | Redis | MuJoCo sim2sim/policy runtime |
+| `scripts/teleop.sh` | Unitree G1, TienKung, Walker | Redis | MuJoCo sim2sim/policy runtime |
 | `scripts/teleop_real.sh` | TienKung | ROS 2 `MotionReference` | `WBFM_tk_ros2` policy runner |
 | `scripts/teleop_walker_arms.sh` | Walker | ROS 2 motor and hand topics | Walker arm/hand controllers |
 | `scripts/sim2sim.sh` | G1, TienKung, Walker | Redis + ONNX | Included MuJoCo servers |
 | `deployment/scripts/preview_xrobot_retarget.py` | G1, TienKung, Walker | Local | MuJoCo preview |
 | `deployment/scripts/diagnose_xrobot_sdk.py` | XR input | Local | SDK diagnostics |
-| `deployment/scripts/record_walker_vla_pkl.py` | Walker | ROS 2 | VLA episode recorder |
+| `scripts/record_walker_vla.sh` | Walker | ROS 2 | VLA episode recorder |
 
 The repository also includes the required GMR code, XRobot IK configurations, robot models,
 and the minimal XRoboToolkit Python binding source/runtime files.
@@ -52,7 +52,27 @@ from PyPI. Unitree G1 real control additionally requires `unitree_sdk2py`.
 - Walker recorder: B starts an episode and Y saves/stops it
 
 TienKung real teleoperation treats Left X as a dedicated exit path even when an additional
-`--exit_button_field` is configured.
+`exit_button_field` is configured.
+
+## Configuration
+
+Runtime defaults live in `deployment/configs/`:
+
+| Directory | Configuration |
+|---|---|
+| `robot/g1/` | Simulation, Pico teleoperation, and real-robot policy server |
+| `robot/tienkung/` | Simulation, Pico-to-simulation, and ROS 2 teleoperation |
+| `robot/walker/` | Simulation, full-body and arm teleoperation, VLA recording, and control data |
+| `shared/` | Robot specifications and shared teleoperation defaults |
+| `tools/` | Retargeting preview and XR diagnostics |
+
+GMR model paths, IK mappings, base links, and viewer distances are in
+`data_processing/general_motion_retargeting/configs/retargeting.yaml`.
+
+Every deployment runtime entry point accepts `--config /path/to/config.yaml`. The command line is kept
+for values that naturally change per run: robot selection, policy path, recording output and
+instruction, recording result, and recording toggles. Edit or copy a YAML file for all other
+settings.
 
 ## Sim Teleoperation
 
@@ -76,8 +96,19 @@ source .venv/bin/activate
 bash scripts/teleop.sh tienkung
 ```
 
-Use `g1` instead of `tienkung` for Unitree G1. Walker sim2sim is available through
-`scripts/sim2sim.sh walker`, while Walker XR control currently targets the real dual arms.
+For Walker full-body Pico teleoperation in simulation, start the 30-DOF Walker policy server
+and XR publisher in separate terminals:
+
+```bash
+bash scripts/sim2sim.sh walker /path/to/walker_policy.onnx
+bash scripts/teleop.sh walker
+```
+
+The Walker policy must use the observation/action dimensions declared in
+`deployment/configs/shared/robots.yaml`
+(`1477` observations and `30` actions). Walker real-robot control remains limited to the
+separate dual-arm and Inspire-hand path below; this repository does not contain a Walker
+whole-body real-robot policy runner.
 
 ## TienKung Real Robot
 
@@ -111,13 +142,15 @@ bash scripts/teleop_walker_arms.sh
 The arm publisher commands motors `11-17` and `21-27`. Start the VLA recorder separately:
 
 ```bash
-python deployment/scripts/record_walker_vla_pkl.py \
-  --output ~/vla_data/walker_task \
-  --instruction "Pick up the object"
+bash scripts/record_walker_vla.sh \
+  ~/vla_data/walker_task \
+  "Pick up the object"
 ```
 
-Run `python deployment/scripts/record_walker_vla_pkl.py --help` for camera, topic, and episode
-options. The default compressed color topic is `/camera/color/image_raw/compressed`.
+Pass `--success` or `--no-success` after the instruction when the episode result is known.
+
+Camera, topic, and episode settings are in `deployment/configs/robot/walker/record_vla.yaml`. The
+default compressed color topic is `/camera/color/image_raw/compressed`.
 
 ## Diagnostics
 
