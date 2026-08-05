@@ -1,0 +1,519 @@
+# Pico/XRobot Teleoperation Startup
+
+This guide starts Pico/XRobot teleoperation for MuJoCo sim2sim and Tienkung real-robot teleoperation. It currently supports:
+
+- `g1` / `unitree_g1`
+- `tienkung`
+- Walker dual-arm real-robot teleoperation
+
+## 1. Prepare The Environment
+
+Create and activate the repository environment:
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+Install PICO SDK:
+
+- On your PICO, install the PICO SDK from the [XRoboToolkit Unity Client releases](https://github.com/XR-Robotics/XRoboToolkit-Unity-Client/releases/).
+- On your own PC, download the [deb package for Ubuntu 22.04](https://github.com/XR-Robotics/XRoboToolkit-PC-Service/releases/download/v1.0.0/XRoboToolkit_PC_Service_1.0.0_ubuntu_22.04_amd64.deb), or build from the [XRoboToolkit PC Service source](https://github.com/XR-Robotics/XRoboToolkit-PC-Service).
+
+To install the deb package, use:
+
+```bash
+sudo dpkg -i XRoboToolkit_PC_Service_1.0.0_ubuntu_22.04_amd64.deb
+```
+
+After installation, you should see `xrobotoolkit-pc-service` in your apps. Remember to start this app before teleoperation.
+
+Install the included XRobot SDK Python binding into this environment:
+
+```bash
+python -m pip install pybind11 cmake
+python -m pip install ./XRoboToolkit-PC-Service-Pybind
+```
+
+Then return to this repository root before starting sim/teleop:
+
+```bash
+cd /path/to/ATOM_Teleop
+source .venv/bin/activate
+```
+
+## 2. MuJoCo Sim2Sim Teleoperation
+
+This path is for local MuJoCo simulation. It uses Redis to pass actions from the PICO/XRobot teleop process to sim2sim.
+
+### 2.1 Start Redis
+
+For local use:
+
+```bash
+redis-server
+```
+
+If Redis is already installed as a service:
+
+```bash
+sudo systemctl start redis-server
+```
+
+For multi-machine use, set the same `REDIS_IP` and `REDIS_DB` in both sim2sim and teleop terminals.
+
+### 2.2 Start The MuJoCo Sim
+
+Open terminal 1:
+
+```bash
+source .venv/bin/activate
+```
+
+For G1:
+
+```bash
+bash scripts/sim2sim.sh g1 /path/to/g1_policy.onnx
+```
+
+For Tienkung:
+
+```bash
+bash scripts/sim2sim.sh tienkung /path/to/tienkung_policy.onnx
+```
+
+With a remote Redis server:
+
+```bash
+bash scripts/sim2sim.sh tienkung /path/to/tienkung_policy.onnx --redis_ip 192.168.x.x --redis_db 0
+```
+
+### 2.3 Start Pico/XRobot Teleoperation
+
+Open terminal 2:
+
+```bash
+source .venv/bin/activate
+```
+
+For G1:
+
+```bash
+bash scripts/teleop.sh g1
+```
+
+For Tienkung:
+
+```bash
+bash scripts/teleop.sh tienkung
+```
+
+With a remote Redis server:
+
+```bash
+bash scripts/teleop.sh tienkung --redis_ip 192.168.x.x --redis_db 0
+```
+
+Optional runtime parameters:
+
+```bash
+bash scripts/teleop.sh tienkung --actual_human_height 1.75 --target_fps 100 --smooth --smooth_window_size 5
+```
+
+### 2.4 Sim Controls
+
+- Right controller A: `idle -> teleop -> pause -> teleop`
+- Left controller X: exit and interpolate back to the default pose
+
+The sim starts from the default pose and waits for teleop updates through Redis.
+
+### 2.5 Redis Keys
+
+The teleop publisher writes robot-specific mimic observations:
+
+- G1: `action_body_unitree_g1`
+- Tienkung: `action_body_tienkung`
+
+The sim publishes proprioceptive state:
+
+- G1: `state_body_unitree_g1`
+- Tienkung: `state_body_tienkung`
+
+Both scripts also use:
+
+- `t_action`
+- `t_state`
+- `motion_done_<robot>`
+
+### 2.6 Sim Troubleshooting
+
+If the sim robot does not move, check that sim2sim and teleop use the same Redis host and DB:
+
+```bash
+echo $REDIS_IP
+echo $REDIS_DB
+redis-cli -h "${REDIS_IP:-localhost}" -n "${REDIS_DB:-0}" keys '*tienkung*'
+```
+
+If the robot jumps to an old pose, clear stale Redis keys:
+
+```bash
+redis-cli -h "${REDIS_IP:-localhost}" -n "${REDIS_DB:-0}" del action_body_unitree_g1 action_body_tienkung
+```
+
+## 3. Tienkung Real-Robot Teleoperation
+
+The real-robot path is separate from sim2sim:
+
+- `scripts/teleop_real.sh` publishes `tienkung_interfaces/msg/MotionReference` to `/tienkung/motion_reference`.
+- `scripts/teleop_real.sh` publishes Inspire hand `sensor_msgs/msg/JointState` commands to the hand topics.
+- `WBFM_tk_ros2` runs the policy runner and is responsible for reading robot state and sending motor commands.
+
+### 3.1 Prepare ROS 2 And WBFM
+
+Build and source the ROS 2 workspace that contains `tienkung_interfaces` and `tienkung_policy_runner`:
+
+```bash
+cd ~/lsy_ws/Humanoid/Teleoperation/WBFM_tk_ros2
+colcon build --symlink-install
+source install/setup.bash
+```
+
+### 3.2 Start The Policy Runner
+
+Open terminal 1 on the robot control machine and start the Tienkung policy runner:
+
+```bash
+cd ~/lsy_ws/Humanoid/Teleoperation/WBFM_tk_ros2
+source install/setup.bash
+ros2 launch tienkung_bringup policy_runner.launch.py \
+  policy_path:=/path/to/tienkung_policy.onnx \
+  manifest_path:=/path/to/tienkung_manifest.json \
+  device:=cpu
+```
+
+### 3.3 Start XRoboToolkit PC Service
+
+Open terminal 2 and start the XRoboToolkit PC service. Make sure the PICO app is connected to this machine's IP address.
+```bash
+cd /opt/apps/roboticsservice
+./runService.sh
+```
+
+### 3.4 Start The Real Teleop Publisher
+
+Open terminal 3 in this repository and start the real teleop publisher:
+
+```bash
+cd /path/to/ATOM_Teleop
+source .venv/bin/activate
+source ~/lsy_ws/Humanoid/Teleoperation/WBFM_tk_ros2/install/setup.bash
+bash scripts/teleop_real.sh tienkung
+```
+
+### 3.5 Real Controls And Hand Mapping
+
+The real teleop publisher uses the right controller A button (`key_one`) to toggle idle/teleop/pause. Press the left controller X button at any time to return the motion reference to the default pose, open both hands, and exit the teleop publisher. `--exit_button_field` can configure an additional exit control without disabling Left X.
+
+The left and right PICO index triggers publish `sensor_msgs/msg/JointState` to:
+
+- `/inspire_hand/ctrl/left_hand`
+- `/inspire_hand/ctrl/right_hand`
+
+The mapping follows the Inspire hand SDK convention: `position=1.0` is fully open and `position=0.0` is fully closed. Pressing the trigger deeper closes joints 1-5. Joint 6, thumb rotation, is fixed by default to avoid collisions:
+
+```bash
+bash scripts/teleop_real.sh tienkung --inspire_thumb_rotation 1.0
+```
+
+Useful real-robot runtime parameters:
+
+```bash
+bash scripts/teleop_real.sh tienkung --actual_human_height 1.75 --target_fps 100 --smooth --smooth_window_size 5
+bash scripts/teleop_real.sh tienkung --motion_reference_topic /tienkung/motion_reference
+bash scripts/teleop_real.sh tienkung --inspire_left_hand_topic /inspire_hand/ctrl/left_hand --inspire_right_hand_topic /inspire_hand/ctrl/right_hand
+```
+
+Before entering policy mode on the robot, verify that ROS 2 topics are flowing:
+
+```bash
+ros2 topic echo /tienkung/motion_reference --once
+ros2 topic echo /inspire_hand/ctrl/left_hand --once
+ros2 topic echo /inspire_hand/ctrl/right_hand --once
+```
+
+### 3.6 Real Troubleshooting
+
+If real teleop starts but the real robot does not react, check the ROS 2 side first:
+
+```bash
+ros2 topic list | grep tienkung
+ros2 topic hz /tienkung/motion_reference
+ros2 topic echo /tienkung/control_mode --once
+```
+
+If `xrobot_teleop_to_real.py` reports that `tienkung_interfaces` is unavailable, source the WBFM workspace in the same terminal:
+
+```bash
+source ~/lsy_ws/Humanoid/Teleoperation/WBFM_tk_ros2/install/setup.bash
+```
+
+If the policy runner prints `Motion reference timed out or missing`, keep `scripts/teleop_real.sh` running and confirm that `/tienkung/motion_reference` is publishing at the expected rate.
+
+## 4. Walker Dual-Arm Real-Robot Teleoperation
+
+This path is only for Walker dual-arm teleoperation. It does not start the whole-body policy runner and does not command legs or waist.
+
+- `scripts/teleop_walker_arms.sh` retargets PICO/XRobot body tracking to Walker arm joints.
+- It publishes `bodyctrl_msgs/msg/CmdSetMotorPosition` to `/arm/cmd_pos`.
+- It publishes Inspire hand `sensor_msgs/msg/JointState` commands to the same hand topics used by Tienkung.
+- It controls only arm motors `11-17` and `21-27`.
+
+### 4.1 Prepare ROS 2 And Body Control Messages
+
+Source the ROS 2 workspace that provides `bodyctrl_msgs`:
+
+```bash
+source ~/lsy_ws/Humanoid/UBitech/ros2ws/install/setup.bash
+```
+
+### 4.2 Start XRoboToolkit PC Service
+
+Start the XRoboToolkit PC service and connect the PICO app to this machine's IP address:
+
+```bash
+cd /opt/apps/roboticsservice
+./runService.sh
+```
+
+### 4.3 Start Walker Dual-Arm Teleop
+
+Open another terminal in this repository:
+
+```bash
+cd /path/to/ATOM_Teleop
+source .venv/bin/activate
+source ~/lsy_ws/Humanoid/UBitech/ros2ws/install/setup.bash
+bash scripts/teleop_walker_arms.sh
+
+bash scripts/teleop_walker_arms.sh --inspire_thumb_rotation 0.5 # 更改拇指旋转百分比
+```
+
+The Walker teleop script waits indefinitely for XRoboToolkit body data by default. This avoids killing the SDK connection while the service/PICO stream is still warming up. If you want a finite timeout for debugging, pass `--xrobot_wait_timeout <seconds>`.
+
+Default controls:
+
+- Right controller A: `idle -> teleop -> pause -> teleop`
+- Left controller X: exit and interpolate both arms back to the default pose
+- Left/right PICO index trigger: left/right Inspire hand open-close
+
+Useful runtime parameters:
+
+```bash
+bash scripts/teleop_walker_arms.sh --arm_cmd_topic /arm/cmd_pos
+bash scripts/teleop_walker_arms.sh --motor_speed 0.3 --motor_current 4.0 --max_joint_speed 0.6
+bash scripts/teleop_walker_arms.sh --actual_human_height 1.75 --target_fps 50
+bash scripts/teleop_walker_arms.sh --xrobot_wait_timeout 60 --xrobot_sdk_warmup 3
+bash scripts/teleop_walker_arms.sh --inspire_left_hand_topic /inspire_hand/ctrl/left_hand --inspire_right_hand_topic /inspire_hand/ctrl/right_hand
+```
+
+Before moving the real robot, check that commands are flowing:
+
+```bash
+ros2 topic echo /arm/cmd_pos --once
+ros2 topic hz /arm/cmd_pos
+ros2 topic echo /inspire_hand/ctrl/left_hand --once
+ros2 topic echo /inspire_hand/ctrl/right_hand --once
+```
+
+### 4.4 Walker Arm Safety Notes
+
+The command uses SDK position mode:
+
+- topic: `/arm/cmd_pos`
+- message: `bodyctrl_msgs/msg/CmdSetMotorPosition`
+- fields per motor: `name`, `pos`, `spd`, `cur`
+
+The script applies software joint limits and a per-cycle speed limiter before publishing. Start with low values such as:
+
+```bash
+bash scripts/teleop_walker_arms.sh --motor_speed 0.2 --motor_current 3.0 --max_joint_speed 0.4
+```
+
+Keep the robot safely supported for the first test, and do not run another arm controller that publishes to `/arm/cmd_pos` at the same time.
+
+Walker and Tienkung use the same Inspire hand interface: `position=1.0` is fully open and `position=0.0` is fully closed. The trigger value closes joints 1-5; joint 6, thumb rotation, is fixed by `--inspire_thumb_rotation`.
+
+### 4.5 Record Walker VLA Episodes As PKL
+
+After Walker dual-arm teleop is running, open another terminal to record VLA episodes as timestamped frame `.pkl` files. The recorder can stay alive for the whole task: press B to start a new episode, press Y to finish that episode, then press B again to collect the next episode under the same task directory.
+
+The default output follows the same layout as the training toolchain sample dataset:
+
+```text
+data/my_dataset/pkl/act_pick/<episode_id>/<iso_timestamp>.pkl
+```
+
+For example:
+
+```text
+data/my_dataset/pkl/act_pick/595715/2026-06-27T17:44:46.848703.pkl
+```
+
+To record head camera images, start the UBT Orbbec camera SDK first. For Gemini 330:
+
+```bash
+cd /home/nvidia/orbbec_camera_ros2
+source install/setup.bash
+ros2 launch orbbec_camera gemini_330_series.launch.py
+```
+
+For SLAM 330:
+
+```bash
+cd /home/nvidia/orbbec_camera_ros2
+source install/setup.bash
+ros2 launch orbbec_camera slam_330.launch.py
+```
+
+The SDK default camera node is `/camera/camera`, and the recorder uses these image topics by default:
+
+- color: `/camera/color/image_raw/compressed`
+- depth: `/camera/depth/image_raw`
+
+You can verify the camera topics before recording:
+
+```bash
+ros2 topic list | grep /camera
+ros2 topic echo /camera/color/image_raw/compressed --once
+ros2 topic echo /camera/depth/image_raw --once
+```
+
+Without images:
+
+```bash
+cd /path/to/ATOM_Teleop
+source .venv/bin/activate
+source ~/lsy_ws/Humanoid/UBitech/ros2ws/install/setup.bash
+
+python deployment/scripts/record_walker_vla_pkl.py \
+  --output ~/vla_data/walker_dual_arm/pkl/act_pick \
+  --instruction "pick up the red block and place it into the box" \
+  --no-include_images
+```
+
+With the UBT Orbbec SDK camera topics:
+
+```bash
+python deployment/scripts/record_walker_vla_pkl.py \
+  --output ~/vla_data/walker_dual_arm/pkl/act_pick \
+  --instruction "pick up the red block and place it into the box" \
+  --sample_hz 20
+```
+
+The recorder waits for PICO controller buttons by default:
+
+- B: start a new numbered episode directory and write frame `.pkl` files
+- Y: stop and save the current episode, then wait for the next B press
+- Ctrl+C: exit the recorder; if an episode is active, it is saved before shutdown
+
+The B/Y buttons are read from the ROS 2 topic published by `scripts/teleop_walker_arms.sh`:
+
+```bash
+ros2 topic echo /xrobot/controller_joy --once
+```
+
+The topic is `sensor_msgs/msg/Joy` with `buttons=[A, B, X, Y]`. Keep Walker dual-arm teleop running while recording. If you need the recorder to connect directly to XRoboToolkit instead, pass `--button_source xrobot_sdk`.
+
+The recorder prints diagnostics every 2 seconds by default, including whether `/xrobot/controller_joy`, `/arm/cmd_pos`, hand commands, and camera images have arrived. To make it quieter, pass `--diag_interval 0`; to print more often, pass `--diag_interval 0.5`.
+
+If you want to record into one fixed episode directory instead of repeatedly creating numbered episode directories, add `--no-multi_episode` and pass the episode directory as `--output`.
+
+If your camera topics are different, pass them explicitly with `--head_color_topic` and `--head_depth_topic`.
+
+Each saved frame PKL has this structure:
+
+```text
+{
+  "arm_joints": {"left": float32[7], "right": float32[7]},
+  "hand_joints": {"left": float32[6], "right": float32[6]},
+  "force_sensor": {"left": float32[N], "right": float32[N]},
+  "control": {
+    "arm": {"position": {"left": float32[7], "right": float32[7]}},
+    "hand": {"position": {"left": float64[1], "right": float64[1]}}
+  },
+  "images": {"head": uint8 compressed bytes},
+  "depths": {"head": uint8 compressed bytes}
+}
+```
+
+Then convert with the existing pkl-to-hdf5 script:
+
+```bash
+python /path/to/convert_pkl_to_hdf5.py \
+  --src_root ~/vla_data/walker_dual_arm/pkl/act_pick \
+  --out_root ~/vla_data/walker_dual_arm/hdf5
+```
+
+## 5. Quick Checks
+
+Check Python files and the Tienkung XRobot IK config:
+
+```bash
+source .venv/bin/activate
+python -m py_compile \
+  deployment/scripts/xrobot_teleop_to_sim.py \
+  deployment/scripts/xrobot_teleop_to_real.py \
+  deployment/scripts/xrobot_teleop_to_walker_arms.py \
+  deployment/scripts/server_low_level_g1_sim.py \
+  deployment/scripts/server_low_level_tienkung_sim.py \
+  data_processing/general_motion_retargeting/xrobot_utils.py
+
+python -m json.tool data_processing/general_motion_retargeting/ik_configs/xrobot_to_tienkung.json >/tmp/xrobot_to_tienkung.checked.json
+python -m json.tool data_processing/general_motion_retargeting/ik_configs/xrobot_to_walker.json >/tmp/xrobot_to_walker.checked.json
+```
+
+Check that GMR can load the teleop robots:
+
+```bash
+source .venv/bin/activate
+PYTHONPATH=. python - <<'PY'
+from data_processing.general_motion_retargeting import GeneralMotionRetargeting
+from deployment.robot_specs import get_robot_spec
+from deployment.data_utils.params import DEFAULT_MIMIC_OBS
+
+for robot in ("unitree_g1", "tienkung", "walker"):
+    gmr = GeneralMotionRetargeting(src_human="xrobot", tgt_robot=robot, actual_human_height=1.6, verbose=False)
+    spec = get_robot_spec(robot)
+    qpos = gmr.configuration.data.qpos.copy()
+    print(robot, "qpos", qpos.shape, "joints", qpos[7:].shape[0], "mimic", DEFAULT_MIMIC_OBS[robot].shape)
+    assert qpos[7:].shape[0] >= spec.num_actions
+    assert DEFAULT_MIMIC_OBS[robot].shape == (spec.n_mimic_obs,)
+PY
+```
+
+Check the real teleop launcher:
+
+```bash
+bash -n scripts/teleop_real.sh
+bash -n scripts/teleop_walker_arms.sh
+```
+
+Preview live XRobot retargeting in MuJoCo without commanding the real robot:
+
+```bash
+source .venv/bin/activate
+PYTHONPATH="$PWD/data_processing:$PWD" \
+  python deployment/scripts/preview_xrobot_retarget.py --robot walker
+```
+
+Use this before real Walker arm teleoperation when tuning `xrobot_to_walker.json`. If the MuJoCo Walker pose is already wrong here, fix the retargeting config first. If this preview looks correct but the real robot does not, tune the real-robot joint sign/offset mapping before publishing to `/arm/cmd_pos`.
+
+## 6. Common Troubleshooting
+
+If teleop prints that `xrobotoolkit_sdk` is unavailable, install the SDK binding into `.venv` and make sure the Pico/XRobot PC service is running.
+
+If Tienkung retargeting fails, verify that `data_processing/general_motion_retargeting/ik_configs/xrobot_to_tienkung.json` exists and that `.venv` has `mink` and `mujoco` installed.
+
+If Walker arm retargeting fails, verify that `data_processing/general_motion_retargeting/ik_configs/xrobot_to_walker.json` exists and that the terminal has both `.venv` and the ROS 2 workspace containing `bodyctrl_msgs` sourced.

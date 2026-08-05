@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atom-teleop"
+version = "0.1.0"
+description = "XR teleoperation runtime for Unitree G1, TienKung, and Walker humanoid robots"
+readme = "README.md"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+  "imageio[ffmpeg]",
+  "loop-rate-limiters",
+  "matplotlib",
+  "mink",
+  "mujoco",
+  "numpy>=1.23,<3",
+  "onnxruntime",
+  "opencv-python",
+  "psutil",
+  "pytorch-kinematics",
+  "pyyaml",
+  "qpsolvers[proxqp]",
+  "redis[hiredis]",
+  "rich",
+  "scipy",
+  "torch",
+  "tqdm",
+]
+
+[tool.setuptools.packages.find]
+where = [".", "data_processing"]
+include = ["deployment*", "general_motion_retargeting*"]
+

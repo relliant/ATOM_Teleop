@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.so
+!XRoboToolkit-PC-Service-Pybind/lib/libPXREARobotSDK.so
+.venv/
+.venv-*/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+logs/
+sim_pkl/
+*.jsonl
+*.mp4
+*.pkl
