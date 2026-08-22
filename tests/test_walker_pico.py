@@ -19,9 +19,21 @@ class WalkerPicoTest(unittest.TestCase):
         model = ET.parse(model_path).getroot()
         joint_names = {joint.get("name") for joint in model.iter("joint")}
         body_names = {body.get("name") for body in model.iter("body")}
+        actuator_names = {
+            actuator.get("name")
+            for actuator_group in model.iter("actuator")
+            for actuator in actuator_group
+        }
+        floor_geoms = [
+            geom
+            for geom in model.iter("geom")
+            if geom.get("type") == "plane"
+        ]
 
         spec = get_robot_spec("walker")
         self.assertEqual(set(spec.joint_order_policy) - joint_names, set())
+        self.assertEqual(set(spec.joint_order_policy) - actuator_names, set())
+        self.assertTrue(floor_geoms)
 
         ik_path = (
             REPO_ROOT

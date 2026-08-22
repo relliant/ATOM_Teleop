@@ -529,7 +529,9 @@ class WalkerSimController:
                         f"Expected {self.total_obs_size} obs, got {obs_buf.shape[0]}"
                     )
 
-                    obs_tensor = torch.from_numpy(obs_buf).float().unsqueeze(0).to(self.device)
+                    # ONNX Runtime owns device placement. Keeping the input on CPU also
+                    # supports the configured CUDA preference when ORT falls back to CPU.
+                    obs_tensor = torch.from_numpy(obs_buf).float().unsqueeze(0)
                     with torch.no_grad():
                         raw_action = self.policy(obs_tensor).cpu().numpy().squeeze()
                     raw_action = np.asarray(raw_action, dtype=np.float32).reshape(-1)

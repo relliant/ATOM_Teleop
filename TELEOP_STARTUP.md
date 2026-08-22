@@ -87,11 +87,17 @@ bash scripts/sim2sim.sh tienkung /path/to/tienkung_policy.onnx
 For Walker:
 
 ```bash
-bash scripts/sim2sim.sh walker /path/to/walker_policy.onnx
+bash scripts/sim2sim.sh walker exported_policy/walker/0803_walker.onnx
 ```
 
-Walker requires a policy exported with `1477` observations and `30` actions. Configure its
-model, policy frequency, and Redis connection in `deployment/configs/robot/walker/sim.yaml`.
+Walker requires a policy exported with `1477` observations and `30` actions. The repository's
+sample policy is `exported_policy/walker/0803_walker.onnx`; replace it with your own 30-DOF
+Walker policy when needed. Configure its model, policy frequency, and Redis connection in
+`deployment/configs/robot/walker/sim.yaml`.
+
+The sim2sim command starts the policy consumer and MuJoCo viewer. Keep it running while the
+Pico publisher is started in terminal 2. Do not pass the ONNX policy path to `teleop.sh`; that
+script only publishes the retargeted body observation to Redis.
 
 ### 2.3 Start Pico/XRobot Teleoperation
 
@@ -123,6 +129,15 @@ Configure G1 publishing in `deployment/configs/robot/g1/teleop.yaml` and Tienkun
 `deployment/configs/robot/tienkung/teleop_sim.yaml`. Walker uses the independent
 `deployment/configs/robot/walker/teleop_sim.yaml`; edit the relevant file for human height, Redis,
 publishing frequency, smoothing, or controller mapping.
+
+The two Walker processes communicate through these Redis keys:
+
+- Publisher to policy server: `action_body_walker`
+- Policy server to publisher/diagnostics: `state_body_walker`
+
+The policy server validates the Walker policy shape before stepping the simulation. If your
+ONNX Runtime installation has no CUDA provider, it reports the fallback and runs inference on
+the CPU; this is expected and does not require changing the teleoperation command.
 
 ### 2.4 Sim Controls
 
@@ -166,6 +181,11 @@ If the robot jumps to an old pose, clear stale Redis keys:
 ```bash
 redis-cli -h "${REDIS_IP:-localhost}" -n "${REDIS_DB:-0}" del action_body_unitree_g1 action_body_tienkung action_body_walker
 ```
+
+If Walker reports an observation/action shape error, verify that the policy has exactly `1477`
+input values and `30` output values. If the publisher reports missing XRoboToolkit body data,
+start the PC service, connect the Pico application to the same service, and check the SDK
+diagnostics before retrying `bash scripts/teleop.sh walker`.
 
 ## 3. Tienkung Real-Robot Teleoperation
 
