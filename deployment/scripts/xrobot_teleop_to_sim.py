@@ -569,7 +569,11 @@ def parse_args():
         ),
     )
     parser.add_argument("--robot", choices=["unitree_g1", "tienkung", "walker"])
-    return parser.parse_args()
+    parser.add_argument("--actual-human-height", type=float, help="Operator height in metres")
+    args = parser.parse_args()
+    if not np.isfinite(args.actual_human_height) or args.actual_human_height <= 0:
+        parser.error("Operator height must be a positive, finite number in metres")
+    return args
 
 
 if __name__ == "__main__":

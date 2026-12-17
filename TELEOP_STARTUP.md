@@ -130,6 +130,23 @@ Configure G1 publishing in `deployment/configs/robot/g1/teleop.yaml` and Tienkun
 `deployment/configs/robot/walker/teleop_sim.yaml`; edit the relevant file for human height, Redis,
 publishing frequency, smoothing, or controller mapping.
 
+For a **SuperMimic Walker** consumer, start its `walker-sim2sim --pico --viewer native`
+entry point in the SuperMimic environment. In this repository's Python 3.10
+environment, run the following command with your height in metres.
+
+```bash
+bash scripts/teleop.sh walker-supermimic --actual-human-height 1.70
+```
+
+This selects `deployment/configs/robot/walker/teleop_supermimic.yaml` and sends
+36 values at 50 Hz to `127.0.0.1:6379`, DB 15. Plain `walker` keeps using DB 0.
+Use one simulation consumer per database. The 730-input SuperMimic policy runs
+in SuperMimic only. The publisher needs no policy file. Start XRoboToolkit PC
+Service, calibrate full-body tracking and confirm `body=True` and an advancing
+`body_ts` in `deployment/scripts/diagnose_xrobot_sdk.py` before teleoperation.
+Right A starts, pauses and resumes tracking. Left X returns to the default
+reference and exits the publisher. Close the SuperMimic viewer separately.
+
 The two Walker processes communicate through these Redis keys:
 
 - Publisher to policy server: `action_body_walker`

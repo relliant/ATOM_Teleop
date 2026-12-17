@@ -62,6 +62,19 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual(spec.ros_topics["action_body"], "action_body_walker")
         self.assertEqual(DEFAULT_MIMIC_OBS["walker"].shape, (36,))
 
+    def test_supermimic_walker_publisher_uses_separate_sim_database(self):
+        config = load_yaml_config(default_config_path("robot/walker/teleop_supermimic.yaml"))
+        atom = load_yaml_config(default_config_path("robot/walker/teleop_sim.yaml"))
+        self.assertEqual(config.keys(), atom.keys())
+        self.assertEqual(config["robot"], "walker")
+        self.assertEqual(config["target_fps"], 50)
+        self.assertEqual(config["redis_ip"], "127.0.0.1")
+        self.assertEqual(config["redis_port"], 6379)
+        self.assertEqual(config["redis_db"], 15)
+        self.assertEqual(atom["redis_db"], 0)
+        self.assertTrue(config["wait_for_xrobot_data"])
+        self.assertFalse(config["start_xrobot_service"])
+
     def test_all_deployment_configs_are_mappings(self):
         for file_name in (
             "robot/g1/real.yaml",

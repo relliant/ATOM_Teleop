@@ -21,9 +21,13 @@ case "${robot}" in
         robot="walker"
         config="deployment/configs/robot/walker/teleop_sim.yaml"
         ;;
+    walker-supermimic)
+        robot="walker"
+        config="deployment/configs/robot/walker/teleop_supermimic.yaml"
+        ;;
     *)
         echo "Unsupported robot: ${robot}" >&2
-        echo "Usage: bash scripts/teleop.sh [g1|unitree_g1|tienkung|walker]" >&2
+        echo "Usage: bash scripts/teleop.sh [g1|unitree_g1|tienkung|walker|walker-supermimic]" >&2
         exit 1
         ;;
 esac

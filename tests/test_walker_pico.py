@@ -52,6 +52,61 @@ class WalkerPicoTest(unittest.TestCase):
         for field in ("redis_ip", "redis_port", "redis_db"):
             self.assertEqual(teleop[field], sim[field])
 
+    def test_walker_sim_models_keep_policy_armature_parameters(self):
+        model_paths = (
+            REPO_ROOT / "assets/walker/urdf/walker_tienkung_ei_nofinger_aligned.xml",
+            REPO_ROOT
+            / "data_processing/assets/walker/urdf/walker_tienkung_ei_nofinger_aligned.xml",
+        )
+        expected_armature = {
+            "hip_roll_l_joint": 0.0103,
+            "hip_pitch_l_joint": 0.0251,
+            "hip_yaw_l_joint": 0.0103,
+            "knee_pitch_l_joint": 0.0251,
+            "hip_roll_r_joint": 0.0103,
+            "hip_pitch_r_joint": 0.0251,
+            "hip_yaw_r_joint": 0.0103,
+            "knee_pitch_r_joint": 0.0251,
+            "waist_yaw_joint": 0.0103,
+        }
+        expected_armature.update(
+            {
+                joint_name: 0.003597
+                for joint_name in (
+                    "ankle_pitch_l_joint",
+                    "ankle_roll_l_joint",
+                    "ankle_pitch_r_joint",
+                    "ankle_roll_r_joint",
+                    "head_yaw_joint",
+                    "head_pitch_joint",
+                    "head_roll_joint",
+                    "shoulder_pitch_l_joint",
+                    "shoulder_roll_l_joint",
+                    "shoulder_yaw_l_joint",
+                    "elbow_pitch_l_joint",
+                    "elbow_yaw_l_joint",
+                    "wrist_pitch_l_joint",
+                    "wrist_roll_l_joint",
+                    "shoulder_pitch_r_joint",
+                    "shoulder_roll_r_joint",
+                    "shoulder_yaw_r_joint",
+                    "elbow_pitch_r_joint",
+                    "elbow_yaw_r_joint",
+                    "wrist_pitch_r_joint",
+                    "wrist_roll_r_joint",
+                )
+            }
+        )
+
+        for model_path in model_paths:
+            model = ET.parse(model_path).getroot()
+            armature = {
+                joint.get("name"): float(joint.get("armature"))
+                for joint in model.iter("joint")
+                if joint.get("armature") is not None
+            }
+            self.assertEqual(armature, expected_armature)
+
 
 if __name__ == "__main__":
     unittest.main()
