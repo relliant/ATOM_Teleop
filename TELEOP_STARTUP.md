@@ -87,11 +87,11 @@ bash scripts/sim2sim.sh tienkung /path/to/tienkung_policy.onnx
 For Walker:
 
 ```bash
-bash scripts/sim2sim.sh walker exported_policy/walker/0803_walker.onnx
+bash scripts/sim2sim.sh walker exported_policy/walker/walker_0822_small_dr.onnx
 ```
 
 Walker requires a policy exported with `1477` observations and `30` actions. The repository's
-sample policy is `exported_policy/walker/0803_walker.onnx`; replace it with your own 30-DOF
+sample policy is `exported_policy/walker/walker_0822_small_dr.onnx`; replace it with your own 30-DOF
 Walker policy when needed. Configure its model, policy frequency, and Redis connection in
 `deployment/configs/robot/walker/sim.yaml`.
 
@@ -142,10 +142,100 @@ This selects `deployment/configs/robot/walker/teleop_supermimic.yaml` and sends
 36 values at 50 Hz to `127.0.0.1:6379`, DB 15. Plain `walker` keeps using DB 0.
 Use one simulation consumer per database. The 730-input SuperMimic policy runs
 in SuperMimic only. The publisher needs no policy file. Start XRoboToolkit PC
-Service, calibrate full-body tracking and confirm `body=True` and an advancing
-`body_ts` in `deployment/scripts/diagnose_xrobot_sdk.py` before teleoperation.
+Service, calibrate full-body tracking and confirm `body=True` in
+`deployment/scripts/diagnose_xrobot_sdk.py`. If the SDK leaves `body_ts` at
+zero, check that the skeleton responds to movement in PC Service.
 Right A starts, pauses and resumes tracking. Left X returns to the default
 reference and exits the publisher. Close the SuperMimic viewer separately.
+
+The `walker-supermimic` preset enables `walker_gmr` and prints `Walker GMR enabled`.
+It uses ankle positions with foot orientations and keeps the operator's horizontal
+pelvis displacement in metres. A missing ankle can be reconstructed using the
+last measured offset in the foot frame. Without that measurement, both feet use
+the original GMR targets. A small stance adjustment fades out as a foot lifts.
+Deep crouches gradually favour balanced, reachable leg angles and a more upright
+pelvis. The lowest cylinder on either sole is aligned with the floor after IK.
+This assumes a level floor and at least one supporting foot, so it cannot reproduce
+the flight phase of a jump. Only the reference changes. The simulated robot still
+balances under policy control, including while the command is held.
+
+For an original GMR comparison, exit with left X and restart only the publisher
+with `--no-walker-gmr` appended to the same command. This keeps the absolute pose
+channel, start and resume interpolation, and pause behaviour unchanged. The
+standard `walker` preset and hardware publishers keep their existing defaults.
+
+**Optional RoboKit online IK for Walker simulation**
+
+Use the existing Python 3.10 `.venv` with ATOM installed in editable mode and
+XRoboToolkit available. Install `uv` first. Run the setup script once from this
+repository. It checks out [RoboKit](https://github.com/openrobokit/robokit) 1.1.0
+at `f51a8680e23fbe2cea8e92b4a42c748f6467c3b9` in `../supermimic/th3party/robokit`.
+Pass the checkout path as the first argument for a different workspace layout.
+The separate environment loads the SDK from `.venv` and keeps the original
+packages intact. Keep both environments on disk.
+
+```bash
+bash scripts/setup_walker_robokit.sh
+source .venv-robokit/bin/activate
+bash scripts/teleop.sh walker-supermimic --walker-retarget-backend robokit \
+    --actual-human-height 1.65 --record-skeleton
+```
+
+Set your height in metres. Omit `--record-skeleton` to skip recording. Wait for
+`XRobot teleop publisher ready` before pressing right A. Warp compiles on first
+use. CPU is the default. Use `--robokit-device cuda:0` for GPU execution.
+The online solver uses the Walker EI 30-joint URDF at the configured rate and
+tracks the measured ankles with foot rotations. The horizontal hold for low,
+slow ankle targets is off by default. Add `--robokit-hold-feet` to enable it or
+`--no-robokit-hold-feet` to disable it explicitly. Both modes retain the same
+pause behavior and Walker stance, crouch and sole adjustments. In 50 Hz replay,
+turning the hold off reduced average horizontal error across three sessions.
+The policy can still unload the first foot late or take extra steps after backing up.
+
+Press left X before changing publishers. To return to the default Walker GMR,
+activate `.venv` and use the original command above. You can also set
+`walker_retarget_backend` in the SuperMimic YAML. `walker_gmr` only controls the
+GMR adjustments. Explicit `--walker-gmr` or `--no-walker-gmr` selects GMR.
+RoboKit initialization errors stop startup before connecting to Redis.
+
+The dedicated SuperMimic configuration enables `publish_gmr_pose` even when
+recording is off. The same Redis transaction sends `action_body_walker`,
+`t_action` and `gmr_pose_walker`. The pose contains `[t_action, segment_id,
+x, y, yaw]` in Unix milliseconds, integer segment ID, metres and radians. A
+pause sends `[t_action, "hold"]` alongside the unchanged body command. Idle,
+blending, exit and missing tracking clear the pose key. The next tracking
+segment gets a fresh origin so movements during a pause do not carry over.
+Restart both processes when upgrading the pose protocol. Check `redis-cli -n 15 MGET t_action
+gmr_pose_walker` during active tracking and verify that both timestamps match.
+
+**Optional synchronized PICO recording**
+
+Start SuperMimic with `walker-sim2sim --pico --viewer native --record-proprio`.
+Then use your height in metres in the publisher command below.
+
+```bash
+bash scripts/teleop.sh walker-supermimic --actual-human-height 1.70 --record-skeleton
+```
+
+Recording is off by default. `--record-skeleton [DIR]` saves one local row per
+published action in `logs/walker_pico/<session_id>.npz` or the chosen directory.
+Capture starts in idle and continues during pause, while the command stays held.
+Press left X and wait for the save message, then close the simulation viewer or
+press Ctrl+C in its terminal. A forced stop can lose the in-memory recording.
+
+The file includes the SDK's 24 Unity poses (`raw_pose_xyzw`), velocities,
+accelerations, timestamps, converted IK inputs (`human_pose_wxyz`), `gmr_qpos`,
+`retarget_obs` and the actual `published_obs`. Both backends use `gmr_qpos` for
+37-value IK results and `gmr_pose_walker` for the live XY and yaw packet.
+`retarget_backend` is `gmr` or `robokit` (assume `gmr` for older files).
+`walker_gmr` records the Walker GMR adjustments and is false for RoboKit.
+For RoboKit sessions, `robokit_device` and `robokit_hold_feet` record the solver
+hardware and the horizontal ankle hold setting. Check `body_valid` and
+`sdk_time_consistent` before using a sample. Use `state` and `interpolating`
+to identify held or blended commands. Only the session ID, zero-based row and
+`t_action` are added to Redis under `pico_frame_walker`. Match each simulation
+step by `pico_session_id` and `pico_frame_id`, allowing repeated or skipped rows.
+Ignore `-1` IDs. Both files store the same `t_action_ms` for each matched row.
 
 The two Walker processes communicate through these Redis keys:
 
@@ -487,7 +577,66 @@ python /path/to/convert_pkl_to_hdf5.py \
   --out_root ~/vla_data/walker_dual_arm/hdf5
 ```
 
-## 5. Quick Checks
+## 5. Walker Whole-Body Real-Robot Teleoperation
+
+This path runs the 30-DOF Walker policy against live motor status and IMU data. It starts in
+dry-run mode; no motor command is published unless `--publish_commands` is explicitly supplied.
+
+```bash
+source .venv/bin/activate
+source /path/to/walker_ros2/install/setup.bash
+bash scripts/teleop_real.sh walker exported_policy/walker/walker_0822_small_dr.onnx --device cpu
+```
+
+After checking the diagnostics and motor directions, enable commands:
+
+```bash
+bash scripts/teleop_real.sh walker exported_policy/walker/walker_0822_small_dr.onnx \
+  --publish_commands
+```
+
+The complete Walker real-robot topics, motor IDs, stale-state timeouts, limits, and safety
+switches are in `deployment/configs/robot/walker/teleop_real.yaml`. Left X returns the target to
+the default pose and exits. Keep `--allow_motor_errors` and `--disable_joint_limits` disabled
+unless the corresponding hardware checks have been completed.
+
+## 6. Motion Streaming And Offline Evaluation
+
+Stream a retargeted motion PKL/YAML to the same Redis action key used by sim2sim:
+
+```bash
+bash scripts/start_motion_server.sh walker /path/to/walker_motion.pkl
+```
+
+Set `MOTION_VIS=0` for headless operation. Defaults are in
+`deployment/configs/tools/motion_server.yaml`; the server publishes
+`action_body_<robot>`, `motion_active_<robot>`, and `motion_done_<robot>`.
+
+Evaluate a recorded sim trajectory against a motion file:
+
+```bash
+bash scripts/eval.sh sim_pkl/walker/run.pkl /path/to/walker_motion.pkl walker
+```
+
+The evaluator writes JSON/CSV metrics under `deployment/eval_outputs` by default. Its runtime
+defaults are in `deployment/configs/tools/eval_sim_tracking.yaml` and leaderboard settings remain
+in `deployment/data_utils/eval_sim_tracking_config.json`.
+
+## 7. Tienkung Rich Data Recording
+
+The Tienkung publisher can record repeated B/Y-controlled episodes containing retargeted motion,
+controller data, ROS state, hand commands, and optional camera frames:
+
+```bash
+bash scripts/record_tienkung.sh ~/vla_data/tienkung/pick_red_block \
+  "pick up the red block and place it into the box"
+```
+
+Recording is configured in `deployment/configs/robot/tienkung/teleop_real.yaml`. Use
+`--record_camera` only when the camera topics are available and validated. See
+`DATA_COLLECTION.md` for the PKL schema and topic checklist.
+
+## 8. Quick Checks
 
 Check Python files and the Tienkung XRobot IK config:
 

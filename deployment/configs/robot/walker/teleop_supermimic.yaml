@@ -5,8 +5,18 @@ actual_human_height: 1.6
 redis_ip: 127.0.0.1
 redis_port: 6379
 redis_db: 15
+# Atomic world XY and yaw companion for the 36-D SuperMimic action.
+publish_gmr_pose: true
+# Select the optional EI solver with --walker-retarget-backend robokit.
+walker_retarget_backend: gmr
+# GMR only. RoboKit always uses Walker ankle targets, sole geometry and crouch support.
+walker_gmr: true
 target_fps: 50
+qpos_lowpass_alpha: 0.35
 measure_fps: 1
+preview: false
+preview_show_human: true
+preview_show_human_body_name: false
 diag_interval: 1.0
 wait_for_xrobot_data: true
 xrobot_wait_timeout: 30.0

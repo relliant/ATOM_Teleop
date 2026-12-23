@@ -1,20 +1,24 @@
 # ATOM_Teleop
 
-Independent XR teleoperation runtime extracted from the ATOM whole-body-control repository.
-It contains the online teleoperation path only; policy training, datasets, and PPO code are not
-part of this repository.
+Independent XR teleoperation and deployment runtime extracted from the ATOM whole-body-control
+repository. It contains online teleoperation, motion streaming, real-robot dry-run/command
+paths, policy I/O validation, and the supported ROS 2 data recorders. Policy training itself is
+still maintained outside this checkout.
 
 ## Included Paths
 
 | Path | Robots | Transport | Consumer |
 |---|---|---|---|
 | `scripts/teleop.sh` | Unitree G1, TienKung, Walker | Redis | MuJoCo sim2sim/policy runtime |
-| `scripts/teleop_real.sh` | TienKung | ROS 2 `MotionReference` | `WBFM_tk_ros2` policy runner |
+| `scripts/teleop_real.sh` | TienKung, Walker | ROS 2 | Motion reference or Walker whole-body policy |
 | `scripts/teleop_walker_arms.sh` | Walker | ROS 2 motor and hand topics | Walker arm/hand controllers |
 | `scripts/sim2sim.sh` | G1, TienKung, Walker | Redis + ONNX | Included MuJoCo servers |
 | `deployment/scripts/preview_xrobot_retarget.py` | G1, TienKung, Walker | Local | MuJoCo preview |
 | `deployment/scripts/diagnose_xrobot_sdk.py` | XR input | Local | SDK diagnostics |
 | `scripts/record_walker_vla.sh` | Walker | ROS 2 | VLA episode recorder |
+| `scripts/record_tienkung.sh` | TienKung | ROS 2 | Rich B/Y-controlled episode recorder |
+| `scripts/start_motion_server.sh` | G1, TienKung, Walker | Redis | PKL/YAML motion streaming |
+| `scripts/eval.sh` | G1, TienKung, Walker | Offline | Sim trajectory tracking evaluation |
 
 The repository also includes the required GMR code, XRobot IK configurations, robot models,
 and the minimal XRoboToolkit Python binding source/runtime files.
@@ -64,6 +68,7 @@ Runtime defaults live in `deployment/configs/`:
 | `robot/walker/` | Simulation, full-body and arm teleoperation, VLA recording, and control data |
 | `shared/` | Robot specifications and shared teleoperation defaults |
 | `tools/` | Retargeting preview and XR diagnostics |
+| `tools/motion_server.yaml`, `tools/eval_sim_tracking.yaml` | Motion streaming and offline evaluation |
 
 GMR model paths, IK mappings, base links, and viewer distances are in
 `data_processing/general_motion_retargeting/configs/retargeting.yaml`.
@@ -105,9 +110,17 @@ bash scripts/teleop.sh walker
 
 The Walker policy must use the observation/action dimensions declared in
 `deployment/configs/shared/robots.yaml`
-(`1477` observations and `30` actions). Walker real-robot control remains limited to the
-separate dual-arm and Inspire-hand path below; this repository does not contain a Walker
-whole-body real-robot policy runner.
+(`1477` observations and `30` actions).
+
+For Walker whole-body real-robot operation, use the dry-run default first:
+
+```bash
+bash scripts/teleop_real.sh walker /path/to/walker_policy.onnx --device cpu
+```
+
+Add `--publish_commands` only after motor status, IMU freshness, joint limits, and target
+directions have been checked. The complete command and topic configuration is in
+`deployment/configs/robot/walker/teleop_real.yaml`.
 
 ## TienKung Real Robot
 
@@ -127,6 +140,13 @@ Published topics:
 
 The policy runner owns robot-state acquisition, policy inference, and motor commands. This
 repository only publishes the retargeted motion reference and hand commands.
+
+TienKung rich recording is available through the same process:
+
+```bash
+bash scripts/record_tienkung.sh ~/vla_data/tienkung/pick_red_block \
+  "pick up the red block and place it into the box"
+```
 
 ## Walker Arms And Data Recording
 
@@ -161,7 +181,8 @@ python deployment/scripts/preview_xrobot_retarget.py --robot tienkung
 The preview waits for live body data before opening MuJoCo. If the timestamp remains zero,
 verify that the PICO app is connected to the same XRoboToolkit PC service as the Python SDK.
 
-See `TELEOP_STARTUP.md` for the detailed ROS 2 and camera startup sequence.
+See `TELEOP_STARTUP.md` and `DATA_COLLECTION.md` for the detailed ROS 2, motion streaming,
+evaluation, and camera startup sequences.
 
 ## External Boundaries
 
@@ -169,6 +190,6 @@ This repository intentionally does not include:
 
 - policy training or motion datasets
 - TienKung `WBFM_tk_ros2`
-- Walker ROS 2 message/controller workspace
+- Walker ROS 2 message/controller workspace (required for actual command publishing)
 - Unitree SDK runtime
 - robot policy ONNX files

@@ -39,6 +39,7 @@ ik_configs:
     tienkung: smplx_to_tienkung.json
     fourier_gr3: smplx_to_gr3.json
     walker: smplx_to_walker.json
+    rx_27dof: smplx_to_rx_27dof.json
   bvh_lafan1:
     unitree_g1: bvh_lafan1_to_g1.json
     unitree_g1_with_hands: bvh_lafan1_to_g1.json
@@ -88,6 +89,7 @@ robot_base:
   pal_talos: base_link
   fourier_gr3: base_link
   walker: pelvis
+  rx_27dof: base_link
 
 viewer_camera_distance:
   unitree_g1: 2.0
@@ -109,3 +111,4 @@ viewer_camera_distance:
   pal_talos: 3.0
   fourier_gr3: 2.0
   walker: 3.0
+  rx_27dof: 2.0

@@ -37,8 +37,9 @@ class XRobotStreamer:
 
         self.last_left_hand_data = {}
         self.last_right_hand_data = {}
+        self.last_raw_body_data = None
 
-    
+
     def get_controller_data(self):
         left_trigger = xrt.get_left_trigger()
         right_trigger = xrt.get_right_trigger()
@@ -142,7 +143,9 @@ class XRobotStreamer:
     
     def get_processed_body_data(self, use_hands=False):
 
-        body_poses, body_velocities, body_accelerations, imu_timestamps, body_timestamp = self.get_raw_body_data()
+        # Expose the exact sample used for conversion without polling the SDK twice.
+        self.last_raw_body_data = self.get_raw_body_data()
+        body_poses = self.last_raw_body_data[0]
 
         if body_poses is None:
             return None

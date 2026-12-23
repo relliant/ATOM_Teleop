@@ -61,7 +61,18 @@ class GeneralMotionRetargeting:
         
         # compute the scale ratio based on given human height and the assumption in the IK config
         if actual_human_height is not None:
-            ratio = actual_human_height / ik_config["human_height_assumption"]
+            assumed_height = ik_config["human_height_assumption"]
+            if ik_config.get("normalize_human_height", False):
+                if not (
+                    np.isfinite(actual_human_height)
+                    and actual_human_height > 0
+                    and np.isfinite(assumed_height)
+                    and assumed_height > 0
+                ):
+                    raise ValueError("Human heights must be finite and positive")
+                ratio = assumed_height / actual_human_height
+            else:
+                ratio = actual_human_height / assumed_height
         else:
             ratio = 1.0
             

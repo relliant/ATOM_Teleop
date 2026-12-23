@@ -1,0 +1,15 @@
+sim_pkl: twist2_proprio_recordings.pkl
+batch_glob: ""
+motion_file: null
+xml: assets/g1/g1_sim2sim_29dof.xml
+out_dir: deployment/eval_outputs
+robot: unitree_g1
+motion_id: 0
+start_time: 0.0
+max_duration: -1.0
+device: cpu
+save_plots: false
+fall_height_threshold: 0.30
+disable_yaw_align: false
+key_bodies: ""
+eval_config: deployment/data_utils/eval_sim_tracking_config.json

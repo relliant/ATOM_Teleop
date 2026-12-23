@@ -65,7 +65,10 @@ class ConfigurationTest(unittest.TestCase):
     def test_supermimic_walker_publisher_uses_separate_sim_database(self):
         config = load_yaml_config(default_config_path("robot/walker/teleop_supermimic.yaml"))
         atom = load_yaml_config(default_config_path("robot/walker/teleop_sim.yaml"))
-        self.assertEqual(config.keys(), atom.keys())
+        self.assertTrue(config["publish_gmr_pose"])
+        self.assertTrue(config["walker_gmr"])
+        self.assertEqual(config["walker_retarget_backend"], "gmr")
+        self.assertEqual(config.keys() - {"publish_gmr_pose", "walker_gmr", "walker_retarget_backend"}, atom.keys())
         self.assertEqual(config["robot"], "walker")
         self.assertEqual(config["target_fps"], 50)
         self.assertEqual(config["redis_ip"], "127.0.0.1")

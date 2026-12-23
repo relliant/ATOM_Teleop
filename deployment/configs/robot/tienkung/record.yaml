@@ -1,0 +1,11 @@
+record_output: null
+record_instruction: ""
+record_sample_hz: 20.0
+record_success: null
+record_camera: false
+record_color_topic: /camera/color/image_raw/compressed
+record_depth_topic: /camera/depth/image_raw
+record_color_encoding: bgr8
+record_depth_encoding: passthrough
+record_base_frame: false
+record_print_every: 50

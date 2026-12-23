@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import os
 import subprocess
 import time
@@ -7,14 +8,14 @@ import numpy as np
 from rich import print
 import xrobotoolkit_sdk as xrt
 
-from deployment.configuration import configured_parser, default_config_path
 try:
     import rclpy
-    from sensor_msgs.msg import JointState
+    from sensor_msgs.msg import JointState, Joy
     from tienkung_interfaces.msg import MotionReference
 except ImportError:
     rclpy = None
     JointState = None
+    Joy = None
     MotionReference = None
 
 from general_motion_retargeting import (
@@ -28,6 +29,8 @@ from deployment.data_utils.rot_utils import (
     quat_rotate_inverse_np,
 )
 from deployment.robot_specs import get_robot_spec
+from deployment.data_utils.tienkung_teleop_recorder import TienkungTeleopRecorder
+from deployment.configuration import configured_parser, default_config_path, load_yaml_config
 
 
 def extract_mimic_obs_whole_body(qpos, last_qpos, dt, robot_spec):
@@ -248,6 +251,8 @@ class XRobotTeleopToReal:
         self.args = args
         self.robot_name = args.robot
         self.robot_spec = get_robot_spec(self.robot_name)
+        if not 0.0 < float(args.qpos_lowpass_alpha) <= 1.0:
+            raise ValueError("qpos_lowpass_alpha must be in (0, 1].")
         self.default_mimic_obs = DEFAULT_MIMIC_OBS[self.robot_name].astype(np.float32)
         self.streamer = None
         self.retarget = None
@@ -255,6 +260,8 @@ class XRobotTeleopToReal:
         self.motion_reference_pub = None
         self.inspire_left_hand_pub = None
         self.inspire_right_hand_pub = None
+        self.controller_joy_pub = None
+        self.recorder = None
         self.state_machine = StateMachine(
             args.smooth,
             args.smooth_window_size,
@@ -263,16 +270,18 @@ class XRobotTeleopToReal:
             args.trigger_combo_threshold,
         )
         self.last_qpos = None
+        self.filtered_qpos = None
         self.last_retarget_time = time.time()
         self.frame_count = 0
         self.last_fps_print_time = time.time()
         self.last_diag_print_time = time.time()
         self.last_published_mimic_obs = self.default_mimic_obs.copy()
+        self.last_retarget_qpos = None
 
     def initialize(self):
         if XRobotStreamer is None:
             raise RuntimeError("XRobotStreamer is unavailable. Install xrobotoolkit_sdk in this Python environment.")
-        if rclpy is None or MotionReference is None or JointState is None:
+        if rclpy is None or MotionReference is None or JointState is None or Joy is None:
             raise RuntimeError(
                 "ROS2 real teleop requires rclpy, sensor_msgs, and tienkung_interfaces. "
                 "Source your ROS2 workspace before launching this script."
@@ -309,6 +318,18 @@ class XRobotTeleopToReal:
             self.args.inspire_right_hand_topic,
             10,
         )
+        self.controller_joy_pub = self.ros2_node.create_publisher(
+            Joy,
+            self.args.controller_joy_topic,
+            10,
+        )
+
+        if self.args.record_output:
+            self.recorder = TienkungTeleopRecorder(
+                self.ros2_node,
+                self.args,
+                self.streamer.body_joint_names,
+            )
 
         self.publish_motion_reference(self.default_mimic_obs)
         self.publish_inspire_hands(0.0, 0.0)
@@ -324,11 +345,21 @@ class XRobotTeleopToReal:
             f"[cyan]{self.args.inspire_right_hand_topic}[/cyan]"
         )
         print(
+            "[bold green]GMR qpos low-pass filter enabled[/bold green]: "
+            f"alpha=[cyan]{self.args.qpos_lowpass_alpha:.3f}[/cyan]"
+        )
+        print(
             "[bold yellow]Controls[/bold yellow]: "
             f"[cyan]{describe_button_field(self.args.toggle_button_field)}[/cyan] toggles idle/teleop/pause; "
             "[cyan]Left controller X[/cyan] exits to default pose; "
             "[cyan]left/right index trigger[/cyan] controls hand open-close."
         )
+        if self.recorder is not None:
+            print(
+                "[bold green]Data collection[/bold green]: "
+                f"press [cyan]{self.args.record_start_button}[/cyan] to start and "
+                f"[cyan]{self.args.record_stop_button}[/cyan] to save an episode."
+            )
         if self.args.exit_button_field != "key_one":
             print(
                 "[bold yellow]Additional exit control[/bold yellow]: "
@@ -390,6 +421,39 @@ class XRobotTeleopToReal:
 
             time.sleep(0.1)
 
+    def filter_qpos(self, qpos):
+        """Low-pass GMR qpos before deriving the policy reference observation."""
+        qpos = np.asarray(qpos, dtype=np.float32).reshape(-1)
+        expected_size = 7 + self.robot_spec.num_actions
+        if qpos.shape[0] != expected_size:
+            raise ValueError(
+                f"GMR qpos has {qpos.shape[0]} values, expected {expected_size} "
+                f"for {self.robot_name}."
+            )
+
+        if self.filtered_qpos is None:
+            self.filtered_qpos = qpos.copy()
+            return self.filtered_qpos.copy()
+
+        alpha = float(self.args.qpos_lowpass_alpha)
+        previous = self.filtered_qpos
+        filtered = previous + alpha * (qpos - previous)
+
+        # A quaternion and its negation represent the same orientation. Align
+        # the sign before filtering to avoid artificial large rotations.
+        current_quat = qpos[3:7].copy()
+        if float(np.dot(current_quat, previous[3:7])) < 0.0:
+            current_quat *= -1.0
+        filtered[3:7] = previous[3:7] + alpha * (current_quat - previous[3:7])
+        quat_norm = float(np.linalg.norm(filtered[3:7]))
+        if quat_norm > 1e-8:
+            filtered[3:7] /= quat_norm
+        else:
+            filtered[3:7] = previous[3:7]
+
+        self.filtered_qpos = filtered.astype(np.float32, copy=False)
+        return self.filtered_qpos.copy()
+
     def get_retarget_obs(self, smplx_data):
         if smplx_data is None:
             return None
@@ -398,7 +462,9 @@ class XRobotTeleopToReal:
         dt = max(now - self.last_retarget_time, 1e-3)
         self.last_retarget_time = now
 
-        qpos = self.retarget.retarget(smplx_data, offset_to_ground=True)
+        raw_qpos = self.retarget.retarget(smplx_data, offset_to_ground=True)
+        self.last_retarget_qpos = np.asarray(raw_qpos, dtype=np.float32).copy()
+        qpos = self.filter_qpos(raw_qpos)
         if self.last_qpos is None:
             retarget_obs = self.default_mimic_obs.copy()
         else:
@@ -480,6 +546,27 @@ class XRobotTeleopToReal:
         self.inspire_right_hand_pub.publish(right_msg)
         rclpy.spin_once(self.ros2_node, timeout_sec=0.0)
 
+    def publish_controller_joy(self, controller_data):
+        msg = Joy()
+        msg.header.stamp = self.ros2_node.get_clock().now().to_msg()
+        msg.header.frame_id = "xrobot_controller"
+        left = controller_data.get("LeftController", {})
+        right = controller_data.get("RightController", {})
+        msg.axes = [
+            float(np.asarray(left.get("index_trig", 0.0)).reshape(-1)[0]),
+            float(np.asarray(right.get("index_trig", 0.0)).reshape(-1)[0]),
+            float(np.asarray(left.get("grip", 0.0)).reshape(-1)[0]),
+            float(np.asarray(right.get("grip", 0.0)).reshape(-1)[0]),
+        ]
+        msg.buttons = [
+            int(bool(right.get("key_one", False))),  # A
+            int(bool(right.get("key_two", False))),  # B
+            int(bool(left.get("key_one", False))),   # X
+            int(bool(left.get("key_two", False))),   # Y
+        ]
+        self.controller_joy_pub.publish(msg)
+        rclpy.spin_once(self.ros2_node, timeout_sec=0.0)
+
     def maybe_print_fps(self):
         if not self.args.measure_fps:
             return
@@ -552,10 +639,18 @@ class XRobotTeleopToReal:
         try:
             while True:
                 loop_start = time.time()
-                smplx_data, _, _, controller_data, _ = self.streamer.get_current_frame()
+                (
+                    smplx_data,
+                    left_hand_tracking,
+                    right_hand_tracking,
+                    controller_data,
+                    headset_pose,
+                    raw_body_data,
+                ) = self.streamer.get_current_frame_with_raw_body()
 
                 if controller_data is not None:
                     self.state_machine.update(controller_data)
+                    self.publish_controller_joy(controller_data)
                     self.publish_inspire_hands(
                         self.state_machine.hand_left_position,
                         self.state_machine.hand_right_position,
@@ -571,6 +666,17 @@ class XRobotTeleopToReal:
                 self.handle_state_transition(current_retarget_obs)
                 mimic_obs = self.select_mimic_obs(current_retarget_obs)
                 self.publish_motion_reference(mimic_obs.astype(np.float32))
+                if self.recorder is not None:
+                    self.recorder.maybe_sample(
+                        raw_body_data=raw_body_data,
+                        human_body_data=smplx_data,
+                        left_hand_tracking=left_hand_tracking,
+                        right_hand_tracking=right_hand_tracking,
+                        headset_pose=headset_pose,
+                        retarget_qpos=self.last_retarget_qpos,
+                        mimic_observation=mimic_obs,
+                        controller_data=controller_data,
+                    )
                 self.maybe_print_publish_diag(smplx_data, controller_data, current_retarget_obs, mimic_obs)
                 self.last_published_mimic_obs = mimic_obs.copy()
                 self.maybe_print_fps()
@@ -579,6 +685,9 @@ class XRobotTeleopToReal:
             self.shutdown()
 
     def shutdown(self):
+        if self.recorder is not None:
+            self.recorder.close()
+            self.recorder = None
         if self.ros2_node is not None:
             self.ros2_node.destroy_node()
             self.ros2_node = None
@@ -590,17 +699,190 @@ def parse_args():
     parser = configured_parser(
         "Publish XRobot teleop references for Tienkung real robot.",
         default_config_path("robot/tienkung/teleop_real.yaml"),
-        required_keys=(
-            "robot", "actual_human_height", "target_fps", "measure_fps",
-            "motion_reference_topic", "inspire_left_hand_topic",
-            "inspire_right_hand_topic", "inspire_thumb_rotation", "diag_interval",
-            "wait_for_xrobot_data", "xrobot_wait_timeout", "start_xrobot_service",
-            "xrobot_service_script", "smooth", "smooth_window_size",
-            "toggle_button_field", "exit_button_field", "trigger_combo_threshold",
+        required_keys=("robot", "actual_human_height", "target_fps", "measure_fps"),
+    )
+    parser.add_argument("--robot", choices=["tienkung"], default="tienkung")
+    parser.add_argument("--actual_human_height", type=float, default=1.6)
+    parser.add_argument(
+        "--qpos_lowpass_alpha",
+        type=float,
+        default=0.35,
+        help="One-pole low-pass alpha in (0, 1] for GMR qpos before building mimic observations.",
+    )
+    parser.add_argument("--target_fps", type=int, default=100)
+    parser.add_argument("--measure_fps", type=int, default=0)
+    parser.add_argument(
+        "--motion_reference_topic",
+        type=str,
+        default="/tienkung/motion_reference",
+        help="ROS2 MotionReference topic consumed by the Tienkung policy runner.",
+    )
+    parser.add_argument(
+        "--inspire_left_hand_topic",
+        type=str,
+        default="/inspire_hand/ctrl/left_hand",
+        help="ROS2 JointState topic for the left Inspire hand.",
+    )
+    parser.add_argument(
+        "--inspire_right_hand_topic",
+        type=str,
+        default="/inspire_hand/ctrl/right_hand",
+        help="ROS2 JointState topic for the right Inspire hand.",
+    )
+    parser.add_argument(
+        "--controller_joy_topic",
+        type=str,
+        default="/xrobot/controller_joy",
+        help="ROS2 Joy topic carrying [A, B, X, Y] and trigger values for recording/diagnostics.",
+    )
+    parser.add_argument(
+        "--inspire_thumb_rotation",
+        type=float,
+        default=1.0,
+        help="Fixed Inspire hand joint-6 thumb rotation value; keep conservative to avoid collisions.",
+    )
+    parser.add_argument(
+        "--diag_interval",
+        type=float,
+        default=1.0,
+        help="Teleop publisher diagnostics interval in seconds; set 0 to disable.",
+    )
+    parser.add_argument(
+        "--wait_for_xrobot_data",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Wait until the Python SDK receives body data before publishing teleop actions.",
+    )
+    parser.add_argument(
+        "--xrobot_wait_timeout",
+        type=float,
+        default=30.0,
+        help="Seconds to wait for body data; use 0 to wait forever.",
+    )
+    parser.add_argument(
+        "--start_xrobot_service",
+        action="store_true",
+        help="Start the local XRoboToolkit PC service before initializing the SDK.",
+    )
+    parser.add_argument(
+        "--xrobot_service_script",
+        type=str,
+        default="/opt/apps/roboticsservice/runService.sh",
+        help="Path to the XRoboToolkit PC service startup script.",
+    )
+    parser.add_argument("--smooth", action="store_true")
+    parser.add_argument("--smooth_window_size", type=int, default=5)
+    parser.add_argument(
+        "--toggle_button_field",
+        choices=[
+            "key_one",
+            "key_two",
+            "axis_click",
+            "menu_button",
+            "right_trigger",
+            "left_trigger",
+            "right_grip",
+            "left_grip",
+            "left_menu_right_trigger",
+            "left_menu_left_trigger",
+            "right_menu_right_trigger",
+            "left_menu_right_grip",
+        ],
+        default="key_one",
+        help="Right controller field used to toggle idle/teleop/pause.",
+    )
+    parser.add_argument(
+        "--exit_button_field",
+        choices=[
+            "key_one",
+            "key_two",
+            "axis_click",
+            "menu_button",
+            "right_trigger",
+            "left_trigger",
+            "right_grip",
+            "left_grip",
+            "left_menu_right_trigger",
+            "left_menu_left_trigger",
+            "right_menu_right_trigger",
+            "left_menu_right_grip",
+        ],
+        default="key_one",
+        help="Optional additional left controller field used to exit; Left X always exits.",
+    )
+    parser.add_argument(
+        "--trigger_combo_threshold",
+        type=float,
+        default=0.5,
+        help="Trigger/grip threshold used by combo controls.",
+    )
+    parser.add_argument(
+        "--record_output",
+        type=str,
+        default=None,
+        help="Enable rich TienKung PKL recording and write numbered episode files under this directory.",
+    )
+    parser.add_argument(
+        "--record_camera",
+        action="store_true",
+        help=(
+            "Subscribe to the color/depth camera topics while recording. "
+            "The TienKung SDK warns against camera subscriptions from x86; "
+            "enable only on an approved local camera host."
         ),
     )
-    parser.add_argument("--robot", choices=["tienkung"])
-    return parser.parse_args()
+    parser.add_argument("--record_sample_hz", type=float, default=20.0)
+    parser.add_argument("--record_instruction", type=str, default="")
+    parser.add_argument("--record_success", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--record_start_button", choices=["A", "B", "X", "Y"], default="B")
+    parser.add_argument("--record_stop_button", choices=["A", "B", "X", "Y"], default="Y")
+    parser.add_argument("--record_print_every", type=int, default=50)
+    parser.add_argument("--record_color_topic", type=str, default="/camera/color/image_raw/compressed")
+    parser.add_argument("--record_depth_topic", type=str, default="/camera/depth/image_raw")
+    parser.add_argument("--record_image_encoding", type=str, default="bgr8")
+    parser.add_argument("--record_color_encode_ext", type=str, default=".jpg")
+    parser.add_argument("--record_depth_encode_ext", type=str, default=".png")
+    parser.add_argument("--record_base_frame", type=str, default="base_link")
+    parser.add_argument("--odom_topic", type=str, default="/odom")
+    parser.add_argument("--arm_cmd_topic", type=str, default="/arm/cmd_pos")
+    parser.add_argument("--arm_status_topic", type=str, default="/arm/status")
+    parser.add_argument("--arm_motor_status_topic", type=str, default="/arm/motor_status")
+    parser.add_argument("--leg_cmd_topic", type=str, default="/leg/cmd_pos")
+    parser.add_argument("--leg_status_topic", type=str, default="/leg/status")
+    parser.add_argument("--leg_motor_status_topic", type=str, default="/leg/motor_status")
+    parser.add_argument("--waist_cmd_topic", type=str, default="/waist/cmd_pos")
+    parser.add_argument("--waist_status_topic", type=str, default="/waist/status")
+    parser.add_argument("--waist_motor_status_topic", type=str, default="/waist/motor_status")
+    parser.add_argument("--head_cmd_topic", type=str, default="/head/cmd_pos")
+    parser.add_argument("--head_status_topic", type=str, default="/head/status")
+    parser.add_argument("--head_motor_status_topic", type=str, default="/head/motor_status")
+    parser.add_argument("--joint_states_topic", type=str, default="/joint_states")
+    parser.add_argument("--left_hand_state_topic", type=str, default="/inspire_hand/state/left_hand")
+    parser.add_argument("--right_hand_state_topic", type=str, default="/inspire_hand/state/right_hand")
+    parser.add_argument("--imu_topic", type=str, default="/imu")
+    parser.add_argument("--imu_status_topic", type=str, default="/imu/status")
+    parser.add_argument("--left_force_topic", type=str, default="/arm_6dof_left")
+    parser.add_argument("--right_force_topic", type=str, default="/arm_6dof_right")
+    parser.add_argument("--left_hand_force_topic", type=str, default="")
+    parser.add_argument("--right_hand_force_topic", type=str, default="")
+    parser.add_argument("--tf_topic", type=str, default="/tf")
+    parser.add_argument("--tf_static_topic", type=str, default="/tf_static")
+    parser.add_argument(
+        "--float_base_status_topic",
+        type=str,
+        default="/hric/robot/float_base_rpyz_status",
+    )
+    parser.add_argument("--motion_status_topic", type=str, default="/hric/motion/status")
+    parser.add_argument("--sbus_topic", type=str, default="/sbus_data/event")
+    parser.set_defaults(**load_yaml_config(parser.get_default("config")))
+    args = parser.parse_args()
+    if not np.isfinite(args.qpos_lowpass_alpha) or not 0.0 < float(args.qpos_lowpass_alpha) <= 1.0:
+        parser.error("--qpos_lowpass_alpha must be in (0, 1]")
+    if args.record_output and args.record_sample_hz <= 0:
+        parser.error("--record_sample_hz must be greater than zero when recording is enabled.")
+    if args.record_output and args.record_start_button == args.record_stop_button:
+        parser.error("--record_start_button and --record_stop_button must be different.")
+    return args
 
 
 if __name__ == "__main__":
