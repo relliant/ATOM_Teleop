@@ -106,6 +106,34 @@ class TeleopFilterAndPreviewTest(unittest.TestCase):
             sys,
             "argv",
             [
+                "xrobot_teleop_to_sim.py",
+                "--config",
+                default_config_path("robot/walker/teleop_supermimic.yaml"),
+                "--actual_human_height",
+                "1.72",
+                "--redis-ip",
+                "localhost",
+                "--redis-port",
+                "6380",
+                "--redis-db",
+                "0",
+                "--target_fps",
+                "60",
+                "--no-publish-gmr-pose",
+            ],
+        ):
+            args = sim_pub.parse_args()
+        self.assertAlmostEqual(args.actual_human_height, 1.72)
+        self.assertEqual(args.redis_ip, "localhost")
+        self.assertEqual(args.redis_port, 6380)
+        self.assertEqual(args.redis_db, 0)
+        self.assertEqual(args.target_fps, 60)
+        self.assertFalse(args.publish_gmr_pose)
+
+        with patch.object(
+            sys,
+            "argv",
+            [
                 "xrobot_teleop_to_real.py",
                 "--config",
                 default_config_path("robot/tienkung/teleop_real.yaml"),

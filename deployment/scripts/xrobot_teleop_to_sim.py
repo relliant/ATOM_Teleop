@@ -750,46 +750,81 @@ def parse_args():
         ),
     )
     parser.add_argument("--robot", choices=["unitree_g1", "tienkung", "walker"])
-    parser.add_argument("--actual-human-height", type=float, help="Operator height in metres")
     parser.add_argument(
-        "--qpos_lowpass_alpha",
+        "--actual-human-height", "--actual_human_height",
+        dest="actual_human_height",
+        type=float,
+        help="Operator height in metres",
+    )
+    parser.add_argument(
+        "--qpos_lowpass_alpha", "--qpos-lowpass-alpha",
+        dest="qpos_lowpass_alpha",
         type=float,
         help="One-pole low-pass alpha in (0, 1] for retarget qpos before building mimic observations.",
     )
+    parser.add_argument("--redis_ip", "--redis-ip", dest="redis_ip", type=str)
+    parser.add_argument("--redis_port", "--redis-port", dest="redis_port", type=int)
+    parser.add_argument("--redis_db", "--redis-db", dest="redis_db", type=int)
+    parser.add_argument("--target_fps", "--target-fps", dest="target_fps", type=int)
+    parser.add_argument("--measure_fps", "--measure-fps", dest="measure_fps", type=int)
     parser.add_argument(
         "--preview",
         action=argparse.BooleanOptionalAction,
         help="Open a MuJoCo viewer while continuing to publish the same teleop action to Redis.",
     )
     parser.add_argument(
-        "--preview_show_human",
+        "--preview_show_human", "--preview-show-human",
+        dest="preview_show_human",
         action=argparse.BooleanOptionalAction,
         help="Show the scaled XRobot human body targets in the MuJoCo preview.",
     )
     parser.add_argument(
-        "--preview_show_human_body_name",
+        "--preview_show_human_body_name", "--preview-show-human-body-name",
+        dest="preview_show_human_body_name",
         action=argparse.BooleanOptionalAction,
         help="Label human body targets in the MuJoCo preview.",
     )
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument(
-        "--walker-retarget-backend", choices=("gmr", "robokit"),
+        "--walker-retarget-backend", "--walker_retarget_backend",
+        dest="walker_retarget_backend",
+        choices=("gmr", "robokit"),
         help="Online IK for Walker simulation (default: gmr)",
     )
     backend.add_argument(
-        "--walker-gmr", dest="walker_gmr_override", action=argparse.BooleanOptionalAction,
+        "--walker-gmr", "--walker_gmr",
+        dest="walker_gmr_override",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="Select GMR with or without Walker ankle, sole and crouch adjustments",
     )
     parser.add_argument(
-        "--robokit-device", dest="robokit_device_override", choices=("cpu", "cuda:0"),
+        "--robokit-device", "--robokit_device",
+        dest="robokit_device_override",
+        choices=("cpu", "cuda:0"),
+        default=None,
         help="RoboKit Warp device (default: cpu)",
     )
     parser.add_argument(
-        "--robokit-hold-feet", dest="robokit_hold_feet_override", action=argparse.BooleanOptionalAction,
+        "--robokit-hold-feet", "--robokit_hold_feet",
+        dest="robokit_hold_feet_override",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="Hold low, slow ankle targets in XY with RoboKit (default: disabled)",
     )
     parser.add_argument(
-        "--record-skeleton", nargs="?", const="logs/walker_pico", metavar="DIR",
+        "--publish-gmr-pose", "--publish_gmr_pose",
+        dest="publish_gmr_pose_override",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Publish companion gmr_pose_walker [t_action, segment_id, x, y, yaw] atomically with action_body_walker",
+    )
+    parser.add_argument(
+        "--record-skeleton", "--record_skeleton",
+        dest="record_skeleton",
+        nargs="?",
+        const="logs/walker_pico",
+        metavar="DIR",
         help="Save Walker SDK skeletons, IK poses and published actions locally (default directory: logs/walker_pico)",
     )
     args = parser.parse_args()
@@ -799,6 +834,12 @@ def parse_args():
         args.walker_gmr = args.walker_gmr_override
     else:
         args.walker_gmr = getattr(args, "walker_gmr", False)
+    if args.publish_gmr_pose_override is not None:
+        if args.publish_gmr_pose_override and args.robot != "walker":
+            parser.error("--publish-gmr-pose requires the Walker simulation publisher")
+        args.publish_gmr_pose = args.publish_gmr_pose_override
+    else:
+        args.publish_gmr_pose = getattr(args, "publish_gmr_pose", False)
     if args.walker_retarget_backend not in (None, "gmr", "robokit"):
         parser.error("Unknown Walker retarget backend in config")
     if args.walker_retarget_backend and args.robot != "walker":
