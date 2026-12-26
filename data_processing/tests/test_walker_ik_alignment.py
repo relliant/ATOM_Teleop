@@ -17,10 +17,12 @@ class WalkerAlignmentTest(unittest.TestCase):
         rename = lambda name: '_'.join(part.capitalize() for part in name.split('_'))
         self.assertTrue(target['normalize_human_height'])
         self.assertEqual(target['human_root_name'], rename(source['human_root_name']))
-        for key in ['robot_root_name', 'ground_height', 'human_height_assumption',
+        for key in ['robot_root_name', 'ground_height',
                     'use_ik_match_table1', 'use_ik_match_table2']:
             self.assertEqual(target[key], source[key])
-        self.assertEqual(target['human_height_assumption'], 1.75)
+        # Live XRobot normalizes the operator to its own reference height.
+        self.assertEqual(source['human_height_assumption'], 1.75)
+        self.assertEqual(target['human_height_assumption'], 1.7)
         self.assertEqual(target['human_scale_table'],
                          {rename(k): v for k, v in source['human_scale_table'].items()})
         model = ET.parse(ROOT / 'assets/walker/urdf/walker_tienkung_ei_nofinger_aligned.xml')
