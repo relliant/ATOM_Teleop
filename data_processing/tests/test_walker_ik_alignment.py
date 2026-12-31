@@ -22,7 +22,7 @@ class WalkerAlignmentTest(unittest.TestCase):
             self.assertEqual(target[key], source[key])
         # Live XRobot normalizes the operator to its own reference height.
         self.assertEqual(source['human_height_assumption'], 1.75)
-        self.assertEqual(target['human_height_assumption'], 1.7)
+        self.assertEqual(target['human_height_assumption'], 1.65)
         self.assertEqual(target['human_scale_table'],
                          {rename(k): v for k, v in source['human_scale_table'].items()})
         model = ET.parse(ROOT / 'assets/walker/urdf/walker_tienkung_ei_nofinger_aligned.xml')

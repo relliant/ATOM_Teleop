@@ -1,7 +1,7 @@
 # Full-body PICO publisher for SuperMimic Walker Sim2Sim. Simulation only.
 # Override the operator's height in metres with --actual-human-height.
 robot: walker
-actual_human_height: 1.6
+actual_human_height: 1.65
 redis_ip: 127.0.0.1
 redis_port: 6379
 redis_db: 15
